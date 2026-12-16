@@ -2,14 +2,18 @@ package main
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
+
+	sqlite "modernc.org/sqlite"
 )
 
 // find answers "what did we decide about …" from the cache (store spec §8):
@@ -29,26 +33,47 @@ const (
 
 var untilOpt string
 
+// term_count(text, term) is countTerm in SQL: how many times a normalized
+// text holds a query term, a form of two words only between word boundaries.
+func init() {
+	str := func(v driver.Value) string {
+		switch x := v.(type) {
+		case string:
+			return x
+		case []byte:
+			return string(x)
+		}
+		return ""
+	}
+	sqlite.MustRegisterDeterministicScalarFunction("term_count", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		return int64(countTerm(str(args[0]), str(args[1]))), nil
+	})
+}
+
 var jumpRx = regexp.MustCompile(`^#?([1-9][0-9]*)$`)
 
 // fTerm is one term of a query and how find scores it. fts is an FTS5
 // query for the documents holding it: the phrase of a term of three
-// characters or more, or the trigrams a shorter one starts, joined by OR;
-// short says a shorter term is counted through those trigrams; flat says the
-// term is in half the documents or more, where BM25's IDF is not positive
-// and FTS5 scores it at a floor; none says no document holds it. With no
-// fts the term is matched by a scan of the text.
+// characters or more (with forms, the phrases of its forms), or the
+// trigrams a shorter one starts, joined by OR; short says a shorter term is
+// counted through those trigrams; flat says the term is in half the
+// documents or more, where BM25's IDF is not positive and FTS5 scores it at
+// a floor; none says no document holds it; forms says a document holds one
+// of its forms of two words (termForms), so search counts each candidate's
+// matches itself, since the index cannot see word boundaries. With no fts
+// the term is matched by a scan of the text.
 type fTerm struct {
-	text              string
-	fts               string
-	short, flat, none bool
+	text                     string
+	fts                      string
+	short, flat, none, forms bool
 }
 
 // ftsString quotes s as an FTS5 string.
 func ftsString(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
 // termMatch decides how the index finds t. Three characters or more: the
-// phrase of its trigrams. One or two: the trigrams it starts (the index pads
+// phrase of its trigrams, or, when a document holds one of its forms of two
+// words, the phrases of all its forms, counted by search (forms). One or two: the trigrams it starts (the index pads
 // each column, so each of its characters starts one), when there are few
 // enough; else a scan. It counts the documents holding an indexed term, so a
 // term in half of them or more is scored at the floor without counting it.
@@ -56,6 +81,18 @@ func termMatch(q querier, t string) fTerm {
 	ft := fTerm{text: t}
 	if utf8.RuneCountInString(t) >= 3 {
 		ft.fts = ftsString(t)
+		// A form of two words the index finds may sit inside other words
+		// ("to document"), which the index cannot tell: when a document
+		// holds one, search counts each document's matches itself.
+		var sp []string
+		for _, f := range termForms(t)[1:] {
+			sp = append(sp, ftsString(f))
+		}
+		var c int
+		if len(sp) > 0 && q.QueryRow(`select count(*) from search_fts where search_fts match ?`, strings.Join(sp, " OR ")).Scan(&c) == nil && c > 0 {
+			ft.fts, ft.forms = ft.fts+" OR "+strings.Join(sp, " OR "), true
+			return ft
+		}
 	} else {
 		rows, err := q.Query(`select term from search_vocab where term >= ? and term <= ? limit ?`,
 			t, t+"\U0010FFFF\U0010FFFF", maxExpand+1)
@@ -90,6 +127,29 @@ func termMatch(q querier, t string) fTerm {
 type fOpts struct {
 	state, turn, kind, since, until string
 	labels                          []string
+}
+
+// localDayStart is the UTC time, as GitHub writes one, at which the local
+// day days after the date ymd starts: --since and --until name dates as
+// show prints them, in this computer's zone, so --until 2026-12-15 keeps a
+// note show dates 2026-12-15 20:39 -08:00, which GitHub dates the 16th.
+// The milliseconds keep the comparison as text right against a time with
+// or without them.
+func localDayStart(ymd string, days int) string {
+	t, err := time.ParseInLocation("2006-01-02", ymd, time.Local)
+	if err != nil {
+		return ymd
+	}
+	return t.AddDate(0, 0, days).UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+// within says whether a document's time at lies within o's dates: a time
+// from its local day on, a context entry's date (YYYY-MM-DD) as written.
+func (o fOpts) within(at string) bool {
+	if len(at) == 10 {
+		return (o.since == "" || at >= o.since) && (o.until == "" || at <= o.until)
+	}
+	return (o.since == "" || at >= localDayStart(o.since, 0)) && (o.until == "" || at != "" && at < localDayStart(o.until, 1))
 }
 
 // fGroup is one result line: an item with its matching documents, or a
@@ -168,10 +228,7 @@ func exactLines(q querier, gs []*fGroup, terms []fTerm, o fOpts) []*fGroup {
 	for _, t := range terms {
 		ts = append(ts, t.text)
 	}
-	in := func(at string) bool {
-		d := at[:min(10, len(at))]
-		return (o.since == "" || d >= o.since) && (o.until == "" || at != "" && d <= o.until)
-	}
+	in := o.within
 	for _, g := range gs {
 		if g.ctx {
 			continue
@@ -224,6 +281,9 @@ func searchPass(q querier, terms []fTerm, o fOpts, query string, limit int, prun
 	for _, t := range terms {
 		switch {
 		case t.none:
+		case t.forms:
+			stats = true
+			rare = append(rare, "("+t.fts+")")
 		case t.fts != "" && !t.short && !t.flat:
 			long = append(long, t.fts)
 			rare = append(rare, "("+t.fts+")")
@@ -248,12 +308,41 @@ func searchPass(q querier, terms []fTerm, o fOpts, query string, limit int, prun
 	tf := func(f, l string) string {
 		return fmt.Sprintf(`%s * %g / (%s + %g * (%g + %g * %s / st.avgdl))`, f, bm25K1+1, f, bm25K1, 1-bm25B, bm25B, l)
 	}
+	// docCount is a document's count of a term, a title's weighted, from
+	// cnt, the count in one text; t.rid names the document.
+	docCount := func(cnt func(x string) string) string {
+		ti := func(x string) string { return `substr(` + x + `, 1, instr(` + x + `, char(10)) - 1)` }
+		bo := func(x string) string { return `substr(` + x + `, instr(` + x + `, char(10)) + 1)` }
+		return `case t.rid & 3 when 0 then (select ` + tw + ` * ` + cnt(ti("x.search")) + ` + ` + cnt(bo("x.search")) + ` from item x where x.rowid = t.rid >> 2)
+				when 1 then (select ` + cnt("x.search") + ` from note x where x.rowid = t.rid >> 2)
+				else (select ` + tw + ` * ` + cnt(ti("x.search")) + ` + ` + cnt(bo("x.search")) + ` from context_entry x where x.rowid = t.rid >> 2) end`
+	}
 	for k, t := range terms {
-		if t.none || t.fts != "" && !t.short && !t.flat {
+		if t.none || t.fts != "" && !t.short && !t.flat && !t.forms {
 			continue
 		}
 		T, S := "T"+strconv.Itoa(k), "S"+strconv.Itoa(k)
 		switch {
+		case t.forms || t.fts == "" && len(termForms(t.text)) > 1:
+			// A term with a form of two words: the documents the index
+			// finds holding any form (or, with no index, every document)
+			// are counted by term_count, which takes a two-word form only
+			// between word boundaries, and kept where it holds the term.
+			f := docCount(func(x string) string {
+				a = append(a, t.text)
+				return `term_count(` + x + `, ?)`
+			})
+			cands := `select i.rowid*4 as rid from item i where i.kind != 'pr'
+				union all select n.rowid*4+1 from note n union all select c.rowid*4+2 from context_entry c`
+			if t.fts != "" {
+				cands = `select rowid as rid from search_fts where search_fts match ?`
+				a = append(a, t.fts)
+			}
+			ctes = append(ctes, T+`(rid, f) as materialized (select t.rid, `+f+` from (`+cands+`) t)`)
+			F := "F" + strconv.Itoa(k)
+			ctes = append(ctes, F+`(rid, f, df, len) as materialized (select t.rid, t.f, c.df, d.len
+				from `+T+` t join search_doc d on d.rid = t.rid, (select count(*) as df from `+T+` where f > 0) c where t.f > 0)`)
+			ctes = append(ctes, S+`(rid, s) as (select rid, case when 2 * df >= st.n then 1e-6 else `+idf("df", "st.n")+` * `+tf("f", "len")+` end from `+F+`, st)`)
 		case t.flat:
 			// A term in half the documents or more: FTS5 gives it the floor
 			// IDF, 1e-6, so its count adds nothing that ranks.
@@ -277,15 +366,10 @@ func searchPass(q querier, terms []fTerm, o fOpts, query string, limit int, prun
 				union all select c.rowid*4+2 from context_entry c where instr(c.search, ?) > 0)`)
 			a = append(a, t.text, t.text, t.text)
 			tl := strconv.Itoa(utf8.RuneCountInString(t.text))
-			cnt := func(x string) string {
+			f := docCount(func(x string) string {
 				a = append(a, t.text)
 				return `(length(` + x + `) - length(replace(` + x + `, ?, ''))) / ` + tl + `.0`
-			}
-			ti := func(x string) string { return `substr(` + x + `, 1, instr(` + x + `, char(10)) - 1)` }
-			bo := func(x string) string { return `substr(` + x + `, instr(` + x + `, char(10)) + 1)` }
-			f := `case t.rid & 3 when 0 then (select ` + tw + ` * ` + cnt(ti("x.search")) + ` + ` + cnt(bo("x.search")) + ` from item x where x.rowid = t.rid >> 2)
-				when 1 then (select ` + cnt("x.search") + ` from note x where x.rowid = t.rid >> 2)
-				else (select ` + tw + ` * ` + cnt(ti("x.search")) + ` + ` + cnt(bo("x.search")) + ` from context_entry x where x.rowid = t.rid >> 2) end`
+			})
 			F := "F" + strconv.Itoa(k)
 			ctes = append(ctes, F+`(rid, f, df, len) as materialized (select t.rid, case when 2 * c.df >= st.n then 0 else `+f+` end, c.df, d.len
 				from `+T+` t join search_doc d on d.rid = t.rid, st, (select count(*) as df from `+T+`) c)`)
@@ -304,12 +388,12 @@ func searchPass(q querier, terms []fTerm, o fOpts, query string, limit int, prun
 	// dd: the scored documents within the dates.
 	w := ""
 	if o.since != "" {
-		w += ` and substr(d.at, 1, 10) >= ?`
-		a = append(a, o.since)
+		w += ` and (case when length(d.at) = 10 then d.at >= ? else d.at >= ? end)`
+		a = append(a, o.since, localDayStart(o.since, 0))
 	}
 	if o.until != "" {
-		w += ` and d.at != '' and substr(d.at, 1, 10) <= ?`
-		a = append(a, o.until)
+		w += ` and d.at != '' and (case when length(d.at) = 10 then d.at <= ? else d.at < ? end)`
+		a = append(a, o.until, localDayStart(o.until, 1))
 	}
 	ctes = append(ctes, `dd as materialized (select d.rid, d.item, d.at, ds.s from ds join search_doc d on d.rid = ds.rid where 1`+w+`)`)
 	var sel []string
@@ -452,7 +536,7 @@ func contextDisplay(t string) string {
 func countTerms(s string, terms []string) int {
 	n := 0
 	for _, t := range terms {
-		if strings.Contains(s, t) {
+		if holdsTerm(s, t) {
 			n++
 		}
 	}
@@ -494,7 +578,7 @@ func bestDoc(q querier, g *fGroup, terms []string, o fOpts) fDoc {
 				var ev, at, text, se, ref string
 				var pend bool
 				rows.Scan(&ev, &at, &text, &se, &ref, &pend)
-				if o.since != "" && at[:min(10, len(at))] < o.since || o.until != "" && at[:min(10, len(at))] > o.until {
+				if !o.within(at) {
 					continue
 				}
 				n := countTerms(se, terms)
@@ -550,7 +634,7 @@ func snippet(text string, terms []string) string {
 	ns := nb.String()
 	first := -1
 	for _, t := range terms {
-		if i := strings.Index(ns, t); i >= 0 && (first < 0 || i < first) {
+		if i := firstTerm(ns, t); i >= 0 && (first < 0 || i < first) {
 			first = i
 		}
 	}
@@ -846,9 +930,9 @@ func showItem(n string) {
 	if cacheOn {
 		num, _ := strconv.ParseInt(n, 10, 64)
 		if it := cache.itemByNumber(num); it != nil && !it.pr {
-			var body string
+			var body, kind string
 			var pend int
-			cache.db.QueryRow(`select body, pending from item where id = ?`, it.key).Scan(&body, &pend)
+			cache.db.QueryRow(`select body, pending, kind from item where id = ?`, it.key).Scan(&body, &pend, &kind)
 			g := &fGroup{state: it.state, open: it.open}
 			st := g.stateWord()
 			if pend == 1 {
@@ -867,7 +951,7 @@ func showItem(n string) {
 			if len(f.notes) > 0 {
 				tokenUser(false)
 			}
-			fmt.Printf("#%s  %s  %s\n%s--if-hash %s\n%s\n%s\n%s\n", n, st, it.title, deskLine(from, f.parent), bodyHash(body), commentsLine(n, c), noteLines(n, f), body)
+			fmt.Printf("#%s  %s  %s\n%s%s--if-hash %s\n%s%s\n%s\n%s\n", n, st, it.title, deskLine(from, f.parent), claimLine(n, it.open && kind != "mission"), bodyHash(body), commentsLine(n, c), taskLines(it.key, n), noteLines(n, f), body)
 			return
 		}
 	}
@@ -875,18 +959,7 @@ func showItem(n string) {
 	if m["pull_request"] != nil {
 		die("#" + n + " is a pull request")
 	}
-	st := "-"
-	if dStr(m, "state") == "closed" {
-		st = "closed"
-	} else {
-		for _, w := range stateWords {
-			for _, l := range labelList(m) {
-				if lword(l) == w && st == "-" {
-					st = strings.ReplaceAll(w, " ", "-")
-				}
-			}
-		}
-	}
+	st := issueStateWord(m)
 	from, pn := labelNames(m), int64(0)
 	if p := leadIssueNum(m["parent_issue_url"]); p != nil {
 		pn, from = int64(p.(float64)), nil
@@ -899,7 +972,171 @@ func showItem(n string) {
 	if c > 0 {
 		cl += "\nno previews of decisions or notes: read from GitHub, not the cache; read them by the ids coord status " + n + " lists"
 	}
-	fmt.Printf("#%s  %s  %s\n%s--if-hash %s\n%s\n\n%s\n", n, st, dStr(m, "title"), deskLine(from, pn), bodyHash(dStr(m, "body")), cl, dStr(m, "body"))
+	// This path has reached GitHub, so it reads the claim, or a Mission's
+	// Tasks, there too, as the cached path does.
+	mission := false
+	for _, l := range labelList(m) {
+		mission = mission || lword(l) == "mission"
+	}
+	claim, tasks := "", ""
+	switch {
+	case mission:
+		tasks = directTasks(n)
+	case st != "closed":
+		claim = claimText(n, unreadClaim)
+	}
+	fmt.Printf("#%s  %s  %s\n%s%s--if-hash %s\n%s%s\n\n%s\n", n, st, dStr(m, "title"), deskLine(from, pn), claim, bodyHash(dStr(m, "body")), cl, tasks, dStr(m, "body"))
+}
+
+// issueStateWord is the state show prints for an Issue read from GitHub:
+// closed, the state its label names, or "-".
+func issueStateWord(m map[string]interface{}) string {
+	if dStr(m, "state") == "closed" {
+		return "closed"
+	}
+	for _, w := range stateWords {
+		for _, l := range labelList(m) {
+			if lword(l) == w {
+				return strings.ReplaceAll(w, " ", "-")
+			}
+		}
+	}
+	return "-"
+}
+
+// claimLine is show's line on an open item that may be claimed (not a
+// Mission, which never is): who holds it and since when, as coord claims
+// prints it, so a reader of a Task sees that another session holds it
+// before changing anything; nothing when the claim was read and no one
+// holds it; and, when it could not be read, a line saying so and why, so
+// that is never read as free. A claim is a ref on GitHub: --no-sync, or a
+// read that cannot reach GitHub, reads none.
+func claimLine(n string, claimable bool) string {
+	unread := unreadClaim
+	switch {
+	case !claimable:
+		return ""
+	case noSync && local == nil:
+		return unread("--no-sync")
+	case offline:
+		return unread("GitHub cannot be reached")
+	}
+	return claimText(n, unread)
+}
+
+// claimText reads item n's claim and says who holds it, nothing when no one
+// does, or unread's line when it cannot be read.
+func claimText(n string, unread func(why string) string) string {
+	e, ok := claimRead(n)
+	switch {
+	case !ok && claimUnreachable:
+		return unread("GitHub cannot be reached")
+	case !ok:
+		return unread("GitHub answered with an error")
+	case e == nil:
+		return ""
+	}
+	return heldBy(e) + ": that session holds this Task (coord claims lists claims)\n"
+}
+
+// unreadClaim is show's line on a claim it could not read, and why.
+func unreadClaim(why string) string {
+	return "claim not read (" + why + "): coord claims says whether a session holds this Task\n"
+}
+
+// taskRow is one Task in show's list of a Mission's Tasks.
+type taskRow struct {
+	num            sql.NullInt64
+	key, st, title string
+	pending        int
+	open           bool
+	updated        string
+}
+
+// taskLines are show's lines on the items whose parent is key (a Mission's
+// Tasks), closed ones too, so a reader of a Mission reaches the decisions
+// its Tasks hold; "" when it has none.
+func taskLines(key, n string) string {
+	rows, err := cache.db.Query(`select number, id, case when open = 0 then 'closed' else coalesce(state, '') end, title, pending, open, updated_at
+		from item where parent = ? and kind != 'pr'`, key)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var ts []taskRow
+	for rows.Next() {
+		var t taskRow
+		var o int
+		if rows.Scan(&t.num, &t.key, &t.st, &t.title, &t.pending, &o, &t.updated) == nil {
+			t.open = o == 1
+			ts = append(ts, t)
+		}
+	}
+	return renderTasks(ts, n)
+}
+
+// renderTasks prints a Mission's Tasks: open ones first by number, then
+// closed ones, the last changed first; past findLimit, find's own page, the
+// rest are numbers on one line, so a Mission of 100 Tasks stays short.
+func renderTasks(ts []taskRow, n string) string {
+	if len(ts) == 0 {
+		return ""
+	}
+	sort.SliceStable(ts, func(i, j int) bool {
+		a, b := ts[i], ts[j]
+		switch {
+		case a.open != b.open:
+			return a.open
+		case a.open:
+			return a.num.Int64 < b.num.Int64
+		case a.updated != b.updated:
+			return a.updated > b.updated
+		}
+		return a.num.Int64 > b.num.Int64
+	})
+	var ls, more []string
+	open := 0
+	for _, t := range ts {
+		if t.open {
+			open++
+		}
+		l := itemLine(t.num, t.key, t.st, t.title, t.pending)
+		if len(ls) < findLimit {
+			ls = append(ls, "  "+l)
+		} else {
+			more = append(more, strings.SplitN(l, "  ", 2)[0])
+		}
+	}
+	if len(more) > 0 {
+		ls = append(ls, "  and "+strconv.Itoa(len(more))+" more: "+strings.Join(more, " ")+" (coord items --parent "+n+" --state all lists them)")
+	}
+	return fmt.Sprintf("\ntasks: %d, %d open (coord show '#N' reads each):\n%s", len(ts), open, strings.Join(ls, "\n"))
+}
+
+// directTasks are show's lines on a Mission's Tasks read from GitHub, for a
+// show that reads GitHub directly: its sub-issues (a Mission holds at most
+// 100, one page), or a line saying they were not read.
+func directTasks(n string) string {
+	out, ok := ghQuiet("repos/" + repo + "/issues/" + n + "/sub_issues?per_page=100")
+	v, _ := decode(out)
+	list, isList := v.([]interface{})
+	if !ok || !isList {
+		return "\ntasks not read (GitHub answered with an error): coord items --parent " + n + " --state all lists them"
+	}
+	var ts []taskRow
+	for _, x := range list {
+		m, _ := x.(map[string]interface{})
+		if m == nil || m["pull_request"] != nil {
+			continue
+		}
+		t := taskRow{num: sql.NullInt64{Int64: int64(jNum0(m["number"])), Valid: true}, title: dStr(m, "title"),
+			st: issueStateWord(m), open: dStr(m, "state") != "closed", updated: dStr(m, "updated_at")}
+		if t.st == "-" {
+			t.st = ""
+		}
+		ts = append(ts, t)
+	}
+	return renderTasks(ts, n)
 }
 
 // commentsLine is show's line on the item's comments, so a reader of the
@@ -992,7 +1229,7 @@ var previewHeaders = map[string]bool{"actor": true, "decided-by": true, "state":
 // previewRunes on a line, never inside a code fence it would leave open.
 func notePreview(label, n string, f *fItem, x *fNote) string {
 	id := showID(x.event, noteRef(x.event))
-	line := label + id + " (" + firstN(x.at, 10) + ")"
+	line := label + id + " (" + minute(x.at) + ")"
 	if c, ok := parse(x.commentJSON(repo, f.number)); ok {
 		if m := marks(c, me); len(m) > 0 {
 			line += " [source marks, check on GitHub: " + strings.Join(m, ",") + "]"

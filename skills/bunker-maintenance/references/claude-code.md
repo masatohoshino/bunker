@@ -30,7 +30,8 @@ anything else about permissions.
    - the full list: a link to Claude Code in docs/REFERENCE.md
      (https://github.com/masatohoshino/bunker/blob/main/docs/REFERENCE.md#claude-code);
    - how to undo: the remove command named there; a no changes nothing
-     but how often Claude Code asks.
+     but how often Claude Code asks: before each bunker command in every
+     session, so a first plan can take many approvals.
    Then ask whether to add them. Nothing more: the details are the link's.
 3. Only on a yes, run the setup command named there alone, and say before
    it that Claude Code may ask once more. It writes the launchers and

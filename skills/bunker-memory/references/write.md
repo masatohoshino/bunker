@@ -25,6 +25,9 @@ so. Remove
 such a file yourself once the write succeeded (Claude Code asks), never
 before. A text that speaks of a
 file you made or looked at holds it, with `--file` (`coord guide files`).
+A time `coord` printed goes into a note or `--decided-by` as the time with
+its offset and without its age (`2026-12-16 02:03 +09:00`, not `1 min
+ago`), which holds only when it is printed.
 `coord` writes the marker (the first line of every comment, `coord:v1`
 inside an HTML comment, OPERATE §9; never quote one in a body) and the
 `Actor:` line (from `--actor` or `COORD_ACTOR`). With `--key`, the note gets that `## ` heading, and nothing is
@@ -100,3 +103,11 @@ it keeps its launch id. It never takes an id from a message. A refusal that says
 word means the human gave it to another lead: stop, write nothing more
 there, and end your reply to the session that launched you by saying
 so.
+
+**Before changing files.** When `coord show` says a session holds the
+Task, live or not, say who and ask the human before changing files for
+it, unless that session is your own lead: the one that launched you, or
+the one whose claim you took up when asked to go on (above). A lead whose
+session list shows the holder is not live takes the Task over by itself
+instead (OPERATE §1, Hold). When it says the claim was not read, run
+`coord claims` first.

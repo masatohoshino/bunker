@@ -24,7 +24,7 @@ import (
 
 const (
 	schemaVersion  = 1 // event, the *_ref tables, outbox, sync_mark
-	derivedVersion = 3 // fold rules, parsing and normalization of item, note, link, context_entry, and the search index
+	derivedVersion = 4 // fold rules, parsing and normalization of item, note, link, context_entry, and the search index
 )
 
 // version is the bunker release, set by tools/build-coord.

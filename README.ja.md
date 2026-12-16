@@ -204,6 +204,8 @@ Task の作業をするのは、Claude Code、Codex、OpenClaw、Hermes です�
 - **Hermes Agent**：Hermes に、`~/bunker` で `git pull` を実行してから Bunker の記憶を確かめるよう頼みます。
 - **ChatGPT と Muse**：CHANGELOG が `connector.md` を貼り直すか `muse.md` を送り直すよう言ったら、[Chat apps](docs/REFERENCE.md#chat-apps)（英語）に沿って進めます。
 
+1 台のコンピューターでは、bunker をすべてのエージェントでまとめて更新します。キャッシュの版を上げた版（0.40.0 など）が一度動くと、古い版は更新するまで `written by a newer coord; update bunker` と言って止まります。何も失われません。
+
 更新のあと、Bunker の記憶を確かめるようエージェントに頼みます。エージェントが、何が変わったかを伝えます。
 
 ## 削除

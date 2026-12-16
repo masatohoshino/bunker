@@ -32,7 +32,13 @@ how to work under them.
   note on it; an append (a note, a Run request or result, a stored file, a
   new Task) always goes through. `coord close` ends the claim, and so do
   `needs-decision` and `waiting` set under the holder's id; `needs-action`
-  and `clear` keep it, and nothing ends it by time. A refused session asks
+  and `clear` keep it, and nothing ends it by time. A session that reads
+  in `coord show` that a lead holds a Task, live or not, says who and asks
+  the human before changing files for it, unless that lead is its own (it
+  launched the session, or resumed it after a takeover) or the session is
+  a lead whose session list shows the holder is not live (below): `coord
+  show` cannot tell whether that session still runs, and its work may be
+  unfinished. A refused session asks
   the human; on their word a lead takes the Task over (`coord claim <task>
   --lead self --decided-by "<who, route, date>"`), and the old holder's
   workers are refused at their next gated write. When a lead's session
@@ -79,7 +85,13 @@ how to work under them.
   (`Waiting: upstream review / 2026-10-17`). The lead clears it when the date
   comes or the answer arrives.
 - **Decide.** The human decides, through a lead session or by replying on
-  the Issue. The lead records each decision as a note with a `Decided-by:`
+  the Issue. Where the work turns on a choice between options that is the
+  human's, and neither the request nor the human made it (in person, in a
+  Mission version they agreed to, or through a lead under a delegation,
+  below), a session asks before building: a proposal or an agent's own
+  pick is not a decision. A fact in the record (a measurement, a
+  correction, a result) is no such choice: a session acts on the latest
+  and says which it used. The lead records each decision as a note with a `Decided-by:`
   line naming the human and the route (`coord note --decided-by`), which also
   takes `🙋 needs decision` off. A Mission's version changes only when the
   human agrees. Where a version the human agreed to names a cell as

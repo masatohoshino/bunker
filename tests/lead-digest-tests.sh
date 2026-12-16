@@ -529,12 +529,12 @@ section_is '== Preferences (BUNKER.md)' '    - Reports to the human are in Japan
 if [ "$(printf '%s\n' "$out" | grep -n '^== ' | sed -n '1,3p' | cut -d: -f2-)" = '== Preferences (BUNKER.md)
 == Settings (BUNKER.md)
 == Your turn (oldest first)' ] && printf '%s\n' "$out" | grep -qxF '    - Workers run in auto mode. 2026-10-01 [note](https://github.com/example/coord/issues/3#issuecomment-4)'; then ok; else bad 'expected the Preferences first, then the Settings as they stand, then the human'"'"'s turn'; fi
-section_is '== Changes to the page (last 90 days)' '2026-10-09 10:30  me with Claude  aaaaaaa
+section_is '== Changes to the page (last 90 days)' '2026-10-09 10:30 +00:00, 25 h ago  me with Claude  aaaaaaa
     -- Reports to the human are in English. 2026-09-01 [note](https://github.com/example/coord/issues/9#issuecomment-2)
     +- Reports to the human are in Japanese. 2026-10-09 [note](https://github.com/example/coord/issues/12#issuecomment-1)
-2026-10-08 08:00  Someone  bbbbbbb
+2026-10-08 08:00 +00:00, 2 days ago  Someone  bbbbbbb
     +- The test phone is shared by lab and home. 2026-10-08 [note](https://github.com/example/coord/issues/7#issuecomment-8)
-2026-10-01 08:00  me  ggggggg
+2026-10-01 08:00 +00:00, 9 days ago  me  ggggggg
     -## Settings
     -## Map
     -## Preferences
@@ -542,9 +542,9 @@ section_is '== Changes to the page (last 90 days)' '2026-10-09 10:30  me with Cl
     +## Settings
     +## Map
     +## Preferences
-2026-09-25 08:00  me  hhhhhhh
+2026-09-25 08:00 +00:00, 15 days ago  me  hhhhhhh
     +## Preferences
-2026-09-20 08:00  me  eeeeeee
+2026-09-20 08:00 +00:00, 20 days ago  me  eeeeeee
     +## Settings
     +## Map
     +## Preferences
@@ -651,7 +651,7 @@ lacks '^== Warnings'
 section_is '== Preferences (BUNKER.md)' "    - Plain words in reports. 2026-10-01 [note](https://e/1)
     - Reports stay short. $(date +%F) [#1](#1)"
 # Its page changes are the notes page-line left.
-has '^[0-9-]+ [0-9:]+  w  #1  Preferences line added: - Reports stay short\. '; has '^\(a local record keeps no history of the page file itself'
+has '^[0-9-]+ [0-9:]+ \+00:00, [0-9a-z ]+ ago  w  #1  Preferences line added: - Reports stay short\. '; has '^\(a local record keeps no history of the page file itself'
 # The stub claude logs its call, so the log exists and holds only that.
 if grep -q '^claude ' "$STUB_DIR/calls.log" && ! grep -qv '^claude ' "$STUB_DIR/calls.log"; then ok; else bad 'expected no gh call, and the claude call logged'; fi
 # lead-coord, the lead's coord: with --lead self in Claude Code it reads
@@ -724,9 +724,9 @@ section_is '== Missions in example/coord' '#20  v1 (2026-10-01)  tasks 1/4  -  M
 #30  v1 (2026-10-01)  tasks 0/1  -  Mission B
 #40  v1 (2026-10-01)  tasks 0/2  -  Mission free'
 section_is '== Open tasks' "#31 (in #30)  🙋 needs decision  5h in state  open 24h  last 5h  Task of B
-    claimed by claude-code@dev2/lead-b since 2026-10-10T05:00Z
+    claimed by claude-code@dev2/lead-b since 2026-10-10 05:00 +00:00, 7 h ago
 #21 (in #20)  🙋 needs decision  3h in state  open 24h  last 3h  Task of A
-    claimed by $A since 2026-10-10T08:00Z
+    claimed by $A since 2026-10-10 08:00 +00:00, 4 h ago
 #42 (in #40)  -  24h in state  open 24h  last -  Task for this cell
 #22 (in #20)  -  24h in state  open 24h  last -  Other task of A
 #41 (in #40)  🙋 needs decision  2h in state  open 24h  last 2h  Task of free
@@ -810,7 +810,7 @@ for row in "null|; its session is not live here: the next claim or gated write f
   '"idle","pid":101|'; do
   echo "[{\"sessionId\":\"$S\",\"name\":\"planning\",\"status\":${row%%|*}}]" >"$STUB_DIR/agents.json"
   run --actor claude-code@dev1 --missions 20
-  has "^    claimed by claude-code@dev1/5a1d0e11 \(planning\) since 2026-10-10T08:00Z${row#*|}\$"
+  has "^    claimed by claude-code@dev1/5a1d0e11 \(planning\) since 2026-10-10 08:00 \+00:00, 4 h ago${row#*|}\$"
 done
 echo "[{\"sessionId\":\"$S\",\"name\":\"planning\",\"status\":null}]" >"$STUB_DIR/agents.json"
 # Another lead's claim so marked stays in the turn of the lead whose desk it is on.
@@ -820,7 +820,7 @@ Scope: $scope
 run --actor claude-code@dev1 --desk ops --lead "$A"
 has '^#31 \(in #30\)  🙋 needs decision  Task of B$'
 CLAUDE_CONFIG_DIR="$work/cfg-other" run --actor claude-code@dev1 --missions 20
-has "^    claimed by claude-code@dev1/5a1d0e11 \(planning\) since 2026-10-10T08:00Z$"
+has "^    claimed by claude-code@dev1/5a1d0e11 \(planning\) since 2026-10-10 08:00 \+00:00, 4 h ago$"
 unset CLAUDE_CONFIG_DIR
 STUB_BOARD_FAIL=1 run --actor claude-code@dev1
 has '^cannot read the Task claims \(refs/bunker/claims/\): claims are not shown$'

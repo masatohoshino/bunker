@@ -14,7 +14,7 @@ set -euo pipefail
 # itself; no command run by this path is setup, whatever the environment says.
 unset BUNKER_CLAUDE_SETUP
 
-VERSION=0.39.2
+VERSION=0.40.0
 RELEASE_REPO=masatohoshino/bunker
 
 fail() { # cause

@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.40.0
+
+- Update bunker in every agent on a computer together. Once 0.40.0 has
+  run there, it has rebuilt the cache's search column (derived version
+  4), and an older bunker stops with `written by a newer coord; update
+  bunker`, writing nothing, until it is updated. Nothing is lost: a
+  cache of a record on GitHub can still be deleted and rebuilt, but a
+  record kept on this machine cannot go back to 0.39.
+- `coord find` takes a word written whole, with a hyphen or as two words
+  as one word: todo, to-do and to do find one another, and so do setup
+  and set up. A hyphen between two letters is ignored, and a query word
+  of four characters or more also matches as two whole words with one
+  space between them, each two characters or more, with no letter or
+  digit just before or after them (todo does not find "how to document");
+  a hyphen at a query word's start or end that touches a letter is
+  ignored too, so bunker- still finds bunker-memory.
+  The cache rebuilds its search column once (derived version 4).
+- `coord show '#N'` of a Mission lists its Tasks, closed ones too: open
+  ones by number, then closed ones, the last changed first; past ten
+  lines, the rest as numbers on one line. Read from GitHub directly
+  (before the first sync, or when the cache cannot be used), it reads
+  them there, or says `tasks not read`.
+- `coord show '#N'` of an open Task a lead claimed says who holds it and
+  since when (`claimed by <lead> since <time>: that session holds this
+  Task`), and one whose claim it could not read (`--no-sync`, offline, an
+  error from GitHub) says `claim not read (<why>)`, read from the cache
+  or from GitHub directly alike. A Mission, never claimed, is not looked
+  up.
+- Times `coord` prints for a reader are this computer's local time to
+  the minute with its offset and their age, `2026-12-16 02:03 +09:00, 1
+  min ago`, where they
+  were UTC (`2026-12-15T17:03Z`) or a date alone: `show`'s previews,
+  `claims`, the refusal of a write to a claimed Task or a desk, the
+  claim and desk messages, the cache's sync time ("as of", and `coord
+  doctor`'s cache row, which printed it to the second), and the lead
+  digest's `claimed by` lines and page changes. `--json`, `export` and
+  what is written into the record keep UTC. A note quotes such a time
+  without its age (`coord guide write`). `coord find --since` and
+  `--until` take dates in the same zone: a date runs from local midnight
+  to the next, where it was a UTC date.
+- The bunker-memory skill and OPERATE §1 say to ask the human before
+  changing files for a Task another session holds, whether or not it
+  still runs, unless that is the session's own lead (the one that
+  launched it, or resumed it after a takeover) or a lead takes the Task
+  over as before; `coord guide write` holds the exceptions. They also say
+  to ask before building on a choice between options that is the
+  human's when neither the request, the human nor a lead under their
+  delegation made it: a proposal or an agent's own pick is not a
+  decision. A fact in the record (a measurement, a correction, a result)
+  is no such choice: the agent acts on the latest and says which.
+- The Claude Code setup guides name "Yes, I trust this folder" at Claude
+  Code's folder trust prompt, whose first choice exits; the guides and
+  the setup reply say what declining bunker's permission rules brings:
+  Claude Code asks before each bunker command, in every session.
+
 ## 0.39.2
 
 - A release carries bunker's `LICENSE` beside `THIRD_PARTY_NOTICES`:

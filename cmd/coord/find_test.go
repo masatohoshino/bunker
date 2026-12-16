@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Normalization (store spec §8.2): NFC and NFD match, full and half width
@@ -23,6 +24,8 @@ func TestNormalization(t *testing.T) {
 		{"Straße", "strasse"},
 		{"ΣΊΣΥΦΟΣ", "σίσυφοσ"},
 		{"判断　ＤＢ", "判断 db"},
+		{"To-Do list, e\u2011mail", "todo list, email"},    // a hyphen between letters drops (NFKC maps U+2011 to U+2010)
+		{"a--b 2026-12-16 -x x-", "a--b 2026-12-16 -x x-"}, // elsewhere it stays
 	} {
 		if got := normSearch(c.in); got != c.want {
 			t.Errorf("normSearch(%q) = %q, want %q", c.in, got, c.want)
@@ -150,6 +153,9 @@ func TestIndexFindsWhatTheScanFinds(t *testing.T) {
 	a := f.item(1, 1, "Release policy", "判断を記録する。PR の方針")
 	b := f.item(2, 2, "ｶﾀｶﾅ notes", "nothing here")
 	c := f.item(3, 3, "Straße names", "a \"quoted\" word")
+	f.item(4, 4, "Export", "the to-do list")
+	f.item(5, 5, "Build", "set up the build")
+	f.item(6, 6, "Docs", "how to document it")
 	f.note(a, 11, 4, "<!-- coord:note -->\n決定: 週次でリリース")
 	f.note(b, 12, 5, "the 判 alone, and ab")
 	f.note(c, 13, 6, "x")
@@ -159,7 +165,7 @@ func TestIndexFindsWhatTheScanFinds(t *testing.T) {
 	f.emit(b, &ev{kind: "body.revise", at: day(8), data: map[string]interface{}{"body": "PR review"}})
 	f.close(a, 9)
 	for _, q := range []string{"判断", "判", "断を", "pr", "p", "release", "ＲＥＬＥＡＳＥ", "strasse", "STRASSE", "カタカナ",
-		"\"quoted\"", "quot", "nothing", "週次", "判断 strasse", "zz", "ab", "coord"} {
+		"\"quoted\"", "quot", "nothing", "週次", "判断 strasse", "zz", "ab", "coord", "todo", "to-do", "to do", "setup"} {
 		got, want := f.refs(q, fOpts{}, false, 0), f.refs(q, fOpts{}, true, 0)
 		sort.Strings(got)
 		sort.Strings(want)
@@ -173,6 +179,58 @@ func TestIndexFindsWhatTheScanFinds(t *testing.T) {
 	}
 	if got := f.refs("判断", fOpts{}, false, 0); !reflect.DeepEqual(sorted(got), []string{"#1", "#3", "decisions/a.md"}) {
 		t.Errorf("判断 finds %v", got)
+	}
+}
+
+// A word written whole, with a hyphen or as two words is one word to find
+// (to-do, todo and to do; setup and set up), whichever way the query writes
+// it. Written as two words, it is two whole words: not the start or the end
+// of another word ("to document", "auto do", "not essential", "import
+// antlr"); and a side of one letter is not a word ("a pple" is not apple).
+// Two whole words are taken whatever they mean: into finds "log in to".
+func TestAWordWrittenApart(t *testing.T) {
+	f := newFx(t)
+	f.item(1, 1, "Export", "the to-do list")
+	f.item(2, 2, "App", "a todo app")
+	f.item(3, 3, "Next", "what to do next, (to do)")
+	f.item(4, 4, "Build", "set up the build")
+	f.item(5, 5, "Fruit", "a pple")
+	f.item(6, 6, "Mail", "send an e-mail")
+	f.item(7, 7, "API", "how to document the API, then to download it; auto do")
+	f.item(8, 8, "Essay", "this is not essential")
+	f.item(9, 9, "Parser", "import antlr grammar")
+	f.item(10, 10, "Site", "log in to the site")
+	f.item(11, 11, "Record", "Keep the record in bunker-memory")
+	for _, c := range []struct {
+		q    string
+		want []string
+	}{
+		{"todo", []string{"#1", "#2", "#3"}},
+		{"to-do", []string{"#1", "#2", "#3"}},
+		{"TODO", []string{"#1", "#2", "#3"}},
+		{"setup", []string{"#4"}},
+		{"set-up", []string{"#4"}},
+		{"email", []string{"#6"}},
+		{"apple", []string{}},
+		{"notes", []string{}},
+		{"important", []string{}},
+		{"into", []string{"#10"}},
+		// A hyphen at a query word's end or start, touching a letter, is
+		// dropped as the text drops it: bunker- finds bunker-memory.
+		{"bunker-", []string{"#11"}},
+		{"-memory", []string{"#11"}},
+	} {
+		if got := f.refs(c.q, fOpts{}, false, 0); !reflect.DeepEqual(sorted(got), c.want) {
+			t.Errorf("%q finds %v, want %v", c.q, got, c.want)
+		}
+	}
+	// Two words in the query find the word written whole too (among the
+	// other texts that hold either word, as any query's words do).
+	got := strings.Join(f.refs("to do", fOpts{}, false, 0), " ")
+	for _, r := range []string{"#1", "#2", "#3"} {
+		if !strings.Contains(" "+got+" ", " "+r+" ") {
+			t.Errorf("\"to do\" finds %v, not %s", got, r)
+		}
 	}
 }
 
@@ -504,5 +562,76 @@ func TestOtherDecisionsAfterAMiss(t *testing.T) {
 	got := strings.Split(strings.TrimSuffix(otherDecisions(f.s.db), "\n"), "\n")
 	if len(got) != 11 || !strings.HasPrefix(got[0], "the newest 10 decisions on record") || got[1] != "  #2  Decision: topic 14" || got[10] != "  #2  Decision: topic 5" {
 		t.Errorf("eleven decisions after the first:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// A time a reader reads is in this computer's zone, to the minute, with
+// its age: a claim a minute old, dated the 15th in UTC, is not yesterday's
+// on the 16th in Tokyo.
+func TestMinute(t *testing.T) {
+	loc, clk := time.Local, clock
+	defer func() { time.Local, clock = loc, clk }()
+	time.Local = time.FixedZone("JST", 9*3600)
+	clock = func() time.Time { return time.Date(2026, 12, 16, 0, 5, 0, 0, time.UTC) }
+	for _, c := range []struct{ at, want string }{
+		{"2026-12-15T23:59:30Z", "2026-12-16 08:59 +09:00, 5 min ago"},
+		{"2026-12-16T00:04:30Z", "2026-12-16 09:04 +09:00, under 1 min ago"},
+		{"2026-12-15T21:05:00Z", "2026-12-16 06:05 +09:00, 3 h ago"},
+		{"2026-12-14T00:05:00Z", "2026-12-14 09:05 +09:00, 2 days ago"},
+		{"2026-12-16T00:10:00Z", "2026-12-16 09:10 +09:00, ahead of this computer's clock"},
+		{"", "unknown"},
+	} {
+		if got := minute(c.at); got != c.want {
+			t.Errorf("minute(%q) = %q, want %q", c.at, got, c.want)
+		}
+	}
+}
+
+// --since and --until name dates as show prints them, in this computer's
+// zone: a note GitHub dates 2026-10-05T04:39Z is shown as 2026-10-04 20:39
+// eight hours west of UTC, so --until 2026-10-04 keeps it there; nine
+// hours east, a note dated 2026-10-04T20:00Z is the 5th's. A context
+// entry's date is a date already.
+func TestFindDatesAreLocal(t *testing.T) {
+	loc := time.Local
+	defer func() { time.Local = loc }()
+	f := newFx(t)
+	a := f.item(1, 1, "Birds", "nothing")
+	b := f.item(2, 1, "Mammals", "nothing")
+	f.emit(a, &ev{id: "gh:comment:11", kind: "note.add", at: "2026-10-05T04:39:00.000Z", data: map[string]interface{}{"text": "zebrafinch west", "id": float64(11)}})
+	f.emit(b, &ev{id: "gh:comment:12", kind: "note.add", at: "2026-10-04T20:00:00Z", data: map[string]interface{}{"text": "zebrafinch east", "id": float64(12)}})
+	for _, c := range []struct {
+		zone         *time.Location
+		since, until string
+		want         []string
+	}{
+		{time.FixedZone("W", -8*3600), "", "2026-10-04", []string{"#1", "#2"}},
+		{time.FixedZone("W", -8*3600), "2026-10-05", "", []string{}},
+		{time.FixedZone("E", 9*3600), "2026-10-05", "", []string{"#1", "#2"}},
+		{time.FixedZone("E", 9*3600), "", "2026-10-04", []string{}},
+		{time.UTC, "2026-10-05", "2026-10-05", []string{"#1"}},
+	} {
+		time.Local = c.zone
+		o := fOpts{since: c.since, until: c.until}
+		if got := f.refs("zebrafinch", o, false, 0); !reflect.DeepEqual(sorted(got), c.want) {
+			t.Errorf("%s since %q until %q finds %v, want %v", c.zone, c.since, c.until, got, c.want)
+		}
+	}
+	time.Local = time.FixedZone("W", -8*3600)
+	for _, c := range []struct {
+		at   string
+		want bool
+	}{
+		{"2026-10-05T04:39:00.000Z", true}, // the 4th, 20:39, here
+		{"2026-10-05T08:00:00Z", false},    // the 5th, 00:00, here
+		{"2026-10-05T08:00:00.000Z", false},
+		{"2026-10-04T07:59:59Z", false}, // the 3rd, 23:59, here
+		{"2026-10-04", true},            // an entry's date
+		{"2026-10-05", false},
+		{"", false},
+	} {
+		if got := (fOpts{since: "2026-10-04", until: "2026-10-04"}).within(c.at); got != c.want {
+			t.Errorf("within(%q) = %v, want %v", c.at, got, c.want)
+		}
 	}
 }

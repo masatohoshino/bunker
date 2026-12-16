@@ -828,12 +828,12 @@ func doctorDrift() {
 	}
 	stale := doctorStateLabels()
 	if len(drift) == 0 && len(stale) == 0 && queued > 0 {
-		row("info", "cache: synced "+asOfLocal(cache.synced)+"; compared with GitHub once the outbox is sent")
+		row("info", "cache: synced "+asOf(cache.synced)+"; compared with GitHub once the outbox is sent")
 		return
 	}
 	if len(drift) == 0 && len(stale) == 0 {
 		items, notes, _ := cache.counts()
-		row("ok", fmt.Sprintf("cache: %s, %s, synced %s, agrees with GitHub", plural(items, "item", "items"), plural(notes, "note", "notes"), asOfLocal(cache.synced)))
+		row("ok", fmt.Sprintf("cache: %s, %s, synced %s, agrees with GitHub", plural(items, "item", "items"), plural(notes, "note", "notes"), asOf(cache.synced)))
 		return
 	}
 	if len(drift) == 0 {

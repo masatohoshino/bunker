@@ -395,13 +395,25 @@ pending until then. `coord sync
 safe except for writes still queued (`coord doctor` lists them). When the
 directory cannot be written, `coord` uses one in `$TMPDIR`, else one in
 memory; `coord doctor` reports where it is, whether it is on a local disk,
-and, once no write is queued, whether it agrees with GitHub.
+and, once no write is queued, whether it agrees with GitHub. Every bunker
+on a computer shares this data directory, so the cache and a record kept
+there: a version whose `coord version` prints a higher `derived` number
+rebuilds what it derives from the record once, and an older version then
+stops with `written by a newer coord; update bunker` and writes nothing
+until it is updated. The record loses nothing; a cache can be deleted and
+rebuilt, but a record on this machine stays at the newer version.
 
 `coord find <words>` searches the cache: Issue titles and bodies, notes,
 the page and its entries, in any language. Matching ignores case and
 full-width or half-width forms, and takes composed and decomposed accents
-alike; the cache keeps a normalized copy of each
-text (`casefold(NFKC)`) beside the original, and a trigram index over it.
+alike. A hyphen between two letters is ignored (to-do is todo), and a
+word of four characters or more also matches as two whole words with one
+space between them, each two characters or more, with no letter or digit
+just before or after them: todo finds to-do and to do, not "how to
+document" or "auto do"; setup finds set up. Two whole words count
+whatever they mean: into finds "log in to". The cache keeps a normalized copy of each text (`casefold(NFKC)`,
+with a hyphen between two letters dropped) beside the original, and a
+trigram index over it.
 It prints one line per Issue or entry that holds any of the words, with the
 best matching passage and what to `coord show` next. An Issue titled exactly
 as the words comes first; then the order is relevance (BM25 over titles,
@@ -437,14 +449,31 @@ A write queued offline by an earlier version is sent as it was: with
 the line `--if-hash <hash>` (the SHA-256 of the body without carriage
 returns and trailing whitespace, so a body read from the cache and from
 GitHub give one hash), then how many comments it has (`comments: none`,
-or `comments: 3 (coord status N lists them)`); from its cache, the
-lines of the page that link the Issue (`[#N](`), then previews of the Issue's decisions (the newest 20, oldest first, with the
+or `comments: 3 (coord status N lists them)`); for an open item other
+than a Mission, before the hash, who holds it and since when when a lead
+claimed it (`claimed by <lead> since <time>: that session holds this
+Task`), or, when the claim could not be read (`--no-sync`, offline, an
+error from GitHub; a claim lives on GitHub), `claim not read (<why>)`,
+so an unread claim never reads as none; from its cache, a
+Mission's Tasks, closed ones too (`tasks: 12, 9 open`, open ones by
+number, then closed ones, the last changed first; past ten lines, the
+rest as numbers on one line), the lines of the page that link the Issue (`[#N](`), then previews of the Issue's decisions (the newest 20, oldest first, with the
 ids of older ones), of the note that set its current state and of its
 newest comment, each once, with its source marks, up to 600 characters
 of heading and text, cut on a line outside a code fence and followed by
 the `coord show <id>` that reads the rest; a Run's request or result is
 named, not quoted, since `coord status` says which result holds. Read
-from GitHub before the cache has synced, it says it has no previews.
+from GitHub before the cache has synced, it says it has no previews, and
+still reads the claim and a Mission's Tasks there (`tasks not read` when
+it cannot).
+Each time it and the other commands print for a reader (previews, claims,
+refusals, the cache's sync time in the "as of" warning and in `coord
+doctor`, the lead digest's page changes) is this computer's local time to
+the minute with its offset and its age, `2026-12-16 02:03 +09:00, 1 min
+ago`, so a time near midnight UTC is not read as another day. The time
+with its offset means the same on any computer; the age holds only when
+it is printed, so a note quotes the time without it. `--json`, `export`
+and what is written into the record keep UTC.
 Then the body. `coord body-set <issue> --body-file
 F --if-hash <hash>` checks, before it keeps any `--file` and edits, that
 the body is still the one that hash was printed for; otherwise it says the
@@ -733,7 +762,7 @@ lead session then takes the claim over when it may (below). Else it exits
 2, writing nothing:
 
 ```text
-coord: #45 is claimed by claude-code@laptop/5a1d0e11-… since 2026-11-22T10:02Z (not by your --lead claude-code@laptop/9c3f…); last change 2026-11-22T10:40Z; nothing written.
+coord: #45 is claimed by claude-code@laptop/5a1d0e11-… since 2026-11-22 19:02 +09:00, 40 min ago (not by your --lead claude-code@laptop/9c3f…); last change 2026-11-22 19:40 +09:00, 2 min ago; nothing written.
 coord: Not taken over by itself: its session is live here (planning).
 coord: Ask the human. On their word, a lead takes it over: coord claim 45 --lead self --decided-by "<who, route, date>". A worker passes the --lead its launch gave; when a lead asks it to go on, the id coord claims shows for this Task.
 ```
@@ -875,7 +904,7 @@ moves. Else, on an open item outside the scope, they exit 2, writing
 nothing:
 
 ```text
-coord: #45 is on desk 'docs' through Mission #12, held by claude-code@laptop/5a1d0e11-… since 2026-11-22T10:02Z; nothing written.
+coord: #45 is on desk 'docs' through Mission #12, held by claude-code@laptop/5a1d0e11-… since 2026-11-22 19:02 +09:00, 40 min ago; nothing written.
 coord: That lead acts on it. On the human's word, coord desk-take docs --lead self brings it to you.
 ```
 

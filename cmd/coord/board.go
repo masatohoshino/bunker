@@ -384,9 +384,14 @@ func leadCell(id string) string { return jStr(actorCell(leadActor(id))) }
 // it cannot be read.
 func claimRead(task string) (*claimEntry, bool) { return refRead(claimPrefix, task) }
 
+// claimUnreachable says the last claim read failed because GitHub could not
+// be reached, not because it answered with an error.
+var claimUnreachable bool
+
 // refRead reads the entry of one ref, a claim or a desk's holder record.
 func refRead(prefix, name string) (*claimEntry, bool) {
 	out, e, ok := ghErr(nil, claimPath("ref/"+strings.TrimPrefix(prefix, "refs/")+name))
+	claimUnreachable = !ok && offlineText(string(e))
 	if !ok {
 		return nil, has404(e) || strings.Contains(string(e), "HTTP 409")
 	}
@@ -504,15 +509,41 @@ func readIssue(n string) map[string]interface{} {
 	return m
 }
 
-// minute shows a GitHub time to the minute: 2026-11-22T10:02Z.
+// minute shows a time for a reader: this computer's local time to the
+// minute with its offset, and how long before now it was ("2026-12-16 02:03
+// +09:00, 1 min ago"). A date in UTC misled: a claim a minute old, dated the
+// day before in UTC, read as yesterday's; the offset keeps a time copied
+// into a note true on another computer. Machine-read output (--json,
+// export) keeps the record's time.
 func minute(t string) string {
-	if p, err := time.Parse(time.RFC3339, t); err == nil {
-		return p.UTC().Format("2006-01-02T15:04Z")
+	p, err := time.Parse(time.RFC3339, t)
+	if err != nil {
+		if t == "" {
+			return "unknown"
+		}
+		return t
 	}
-	if t == "" {
-		return "unknown"
+	return p.In(time.Local).Format("2006-01-02 15:04 -07:00") + ", " + ago(p, clock())
+}
+
+// clock is now; the lead digest sets it to LEAD_DIGEST_NOW when given.
+var clock = time.Now
+
+// ago says how long before now p was: "under 1 min ago", "7 min ago",
+// "3 h ago", "2 days ago".
+func ago(p, now time.Time) string {
+	d := now.Sub(p)
+	switch {
+	case d < -time.Minute:
+		return "ahead of this computer's clock"
+	case d < time.Minute:
+		return "under 1 min ago"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + " min ago"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d/time.Hour)) + " h ago"
 	}
-	return t
+	return strconv.Itoa(int(d/(24*time.Hour))) + " days ago"
 }
 
 func heldBy(e *claimEntry) string { return "claimed by " + e.lead + " since " + minute(e.since) }

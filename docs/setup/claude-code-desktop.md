@@ -58,8 +58,10 @@ follow the button names in the text.
     one that adds them and one that does not, choose either. With the
     rules added, Claude Code reads Bunker memory and writes text to it
     without asking each time
-    ([what they cover](../REFERENCE.md#claude-code)). If Claude Code asks
-    before writing them, choose **Yes**.
+    ([what they cover](../REFERENCE.md#claude-code)). Without them, it
+    asks before each bunker command in every session, so a first plan can
+    take many approvals. If Claude Code asks before writing them, choose
+    **Yes**.
 
     <img src="../../assets/setup/claude-code-desktop/en/07-permission-rules.png" width="860" alt="The end of the setup reply. Under the question whether to add the three rules are two example buttons, Yes, add them and Not now; Yes, add them is outlined in blue. Their wording changes from reply to reply.">
 

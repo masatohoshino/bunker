@@ -306,6 +306,11 @@ Update the plugin the way your agent updates plugins.
 - **ChatGPT and Muse**: when the CHANGELOG says to paste `connector.md`
   or send `muse.md` again, follow [Chat apps](docs/REFERENCE.md#chat-apps).
 
+Update bunker in every agent on a computer together: once a version that
+raised the cache version, such as 0.40.0, has run there, an older one
+stops with `written by a newer coord; update bunker` until it is updated.
+Nothing is lost.
+
 After an update, ask your agent to check Bunker memory. It tells you what
 changed.
 

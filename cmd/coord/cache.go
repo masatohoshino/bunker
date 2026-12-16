@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Reads through the cache (store spec §7): a read command pushes the writes
@@ -24,6 +23,7 @@ var (
 	issueOpt string
 	github   string
 	cacheOn  bool // this read is served by the cache
+	offline  bool // GitHub could not be reached: the cache is read as of its last sync
 )
 
 // useCache prepares a read. onlyIfSynced says the command reads GitHub
@@ -83,7 +83,7 @@ func useCache(onlyIfSynced bool) {
 		cacheOn = true
 	case errors.Is(err, errOffline) && cache.synced != "":
 		warn("GitHub cannot be reached; reading the cache as of " + asOf(cache.synced))
-		cacheOn = true
+		cacheOn, offline = true, true
 	case errors.Is(err, errOffline), isHTTPErr(err):
 	default:
 		warn("the cache cannot be read (" + err.Error() + "); reading GitHub directly")
@@ -381,22 +381,9 @@ func cmdSync() {
 	fmt.Printf("synced %s into %s: %s, %s, %s queued\n", repo, cache.label(), plural(items, "item", "items"), plural(notes, "note", "notes"), strconv.Itoa(pending))
 }
 
-// asOf prints a sync time to the second.
-func asOf(s string) string {
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t.UTC().Format(time.RFC3339)
-	}
-	return s
-}
-
-// asOfLocal prints a sync time to the second in this computer's local time
-// with its offset, so a report from any host gives the same time.
-func asOfLocal(s string) string {
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t.Local().Format("2006-01-02T15:04:05-07:00")
-	}
-	return s
-}
+// asOf prints a sync time for a reader, as minute does: local, with its
+// offset and its age, in the warnings and in coord doctor alike.
+func asOf(s string) string { return minute(s) }
 
 // cmdInit: init --github OWNER/NAME creates the cache of that repository and
 // syncs it.

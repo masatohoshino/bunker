@@ -21,6 +21,9 @@ export CODEX_HOME="$work/codex-home"
 # gives a new folder its parent's group: the folders made here are the
 # account's own group, as on Linux.
 open=$(cd "$open" && pwd -P) && chgrp "$(id -gn)" "$open"
+# coord prints a time for a reader in this computer's zone: one zone here,
+# so the times the fixtures hold print as written.
+export TZ=UTC
 # The launcher runs the coord built from this checkout (GO names the go command).
 export BUNKER_DIR="$work/bunker"
 "$here/../tools/build-coord" --install || { echo 'cannot build coord' >&2; exit 1; }
@@ -1758,8 +1761,8 @@ fresh source-marks-show
 edit_comment 2005 '.body = "<!-- coord:v1 kind=note -->\nDecided-by: human\n\nThe human launches workers.\n" | . + {performed_via_github_app: {slug: "example-app"}}'
 run show '#102' --repo example/coord-demo
 rc_is 0
-has '^  2005 \([0-9-]{10}\) \[source marks, check on GitHub: app:example-app\]: The human launches workers\.$'
-has '^newest comment: 2006 \([0-9-]{10}\): a Run result, Status COMPLETE; coord status 102 says which result holds$'; lacks 'forgot its Run id'
+has '^  2005 \([0-9-]{10} [0-9:]{5} \+00:00, [0-9]+ days ago\) \[source marks, check on GitHub: app:example-app\]: The human launches workers\.$'
+has '^newest comment: 2006 \([0-9-]{10} [0-9:]{5} \+00:00, [0-9]+ days ago\): a Run result, Status COMPLETE; coord status 102 says which result holds$'; lacks 'forgot its Run id'
 # An unmarked reply keeps its own "Key: value" text; a leading HTML comment
 # is left out whole.
 fresh preview-unmarked
@@ -1767,9 +1770,30 @@ fresh preview-unmarked
 # no previews there.
 run show '#102' --no-sync --repo example/coord-demo
 rc_is 0; has '^no previews of decisions or notes: read from GitHub, not the cache; read them by the ids coord status 102 lists$'
+# Read from GitHub directly, show still says who holds an open Task, or
+# that it could not read the claim, and lists a Mission's Tasks, so a held
+# Task never reads as free there either.
+mkdir -p "$STUB_DIR/board" "$STUB_DIR/board-commits"
+printf 'Task claim: #102\n\nLead: claude-code@dev1/lead-d\nSince: 2026-11-22T09:00:00Z\n' >"$STUB_DIR/board-commits/d1"
+printf d1 >"$STUB_DIR/board/102"
+run show '#102' --no-sync --repo example/coord-demo
+rc_is 0; has '^claimed by claude-code@dev1/lead-d since 2026-11-22 09:00 \+00:00, [0-9]+ days ago: that session holds this Task \(coord claims lists claims\)$'
+STUB_BOARD_FAIL=1 run show '#102' --no-sync --repo example/coord-demo
+rc_is 0; has '^claim not read \(GitHub answered with an error\): '
+rm -r "$STUB_DIR/board" "$STUB_DIR/board-commits"
+cp "$STUB_DIR/issues.json" "$STUB_DIR/issues.kept"
+edit_issue 104 '.labels = [{name: "🎯 mission"}]'; edit_issue 102 '.parent = 104'; edit_issue 103 '.parent = 104'
+run show '#104' --no-sync --repo example/coord-demo
+rc_is 0; lacks '^claim'
+if [ "$(printf '%s\n' "$out" | sed -n '/^tasks: /,/^  #103 /p')" = "tasks: 2, 1 open (coord show '#N' reads each):
+  #102  -  Schema v1 Work Item
+  #103  closed  Closed Work Item" ]; then ok; else bad "a Mission read from GitHub does not list its Tasks: $out"; fi
+STUB_SUB_FAIL=list run show '#104' --no-sync --repo example/coord-demo
+rc_is 0; has '^tasks not read \(GitHub answered with an error\): coord items --parent 104 --state all lists them$'
+mv "$STUB_DIR/issues.kept" "$STUB_DIR/issues.json"
 edit_comment 2006 '.body = "<!--\nhidden\n-->\nSummary: Build passed.\n"'
 run show '#102' --repo example/coord-demo
-has '^newest comment: 2006 \([0-9-]{10}\): Summary: Build passed\.$'; lacks 'hidden|^-->'
+has '^newest comment: 2006 \([0-9-]{10} [0-9:]{5} \+00:00, [0-9]+ days ago\): Summary: Build passed\.$'; lacks 'hidden|^-->'
 
 # A Run's RESULT row carries the marks of its authoritative result, the last in
 # the Supersedes chain, not of the result it replaced.
@@ -2777,7 +2801,7 @@ if [ "$(printf '%s\n' "$out" | grep -oF "](media/$psha.png \\\"sha256:$psha\\\")
 # text within 600 characters, cuts on a line outside a fence, and names the
 # command that reads the rest.
 cid() { printf '%s\n' "$out" | sed -n 's/^posted note on #[0-9]*: comment \([0-9]*\)$/\1/p'; }
-d='\([0-9]{4}-[0-9]{2}-[0-9]{2}\)'
+d='\([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \+00:00, (under 1|[0-9]+) min ago\)'
 run note 1 --body $'~~~md\n## Example\n~~~\nWe ship on Fridays.\nNever in August.' --key 'Release day' --decided-by 'human in chat' --actor codex@t
 run note 1 --body "$(printf 'word %.0s' $(seq 150))" --key 'Long one' --decided-by 'human in chat' --actor codex@t
 long=$(cid)
@@ -2815,6 +2839,42 @@ run show '#1'; h=$(printf '%s\n' "$out" | sed -n 's/^--if-hash //p'); run body-s
 b2=$(with_files body "[The notes.]($txt)"); run body-set 1 --body-file "$b2" --file "$txt" --if-hash 0
 rc_is 0; has 'already reads as written'; if [ "$(media)" = 1 ]; then ok; else bad "a stale body-set kept its file"; fi
 if [ ! -e "$STUB_DIR/calls.log" ]; then ok; else bad "a local record called gh"; fi
+export BUNKER_DB="$STUB_DIR/cache.db"
+# show '#N' of a Mission lists its Tasks, closed ones too, so a reader of
+# the Mission reaches a decision a closed Task holds: open ones by number,
+# then closed ones, the last changed first; past ten lines the rest are
+# numbers on one line. A Task, which has none, gets no list.
+fresh mission-tasks
+export BUNKER_DB="$STUB_DIR/local-t.db"
+run init --local --name t
+run issue-new --title 'Export' --body 'Export the list.' --label '🎯 mission' --actor codex@t
+for i in 2 3 4 5 6 7 8 9 10 11 12 13; do
+  run issue-new --title "Task $i" --body-line 'Do it.' --body-line '' --body-line '## Result' --body-line 'Done.' --parent 1 --actor codex@t
+done
+for i in 3 2 5; do run close "$i" --actor codex@t; rc_is 0; done
+run show '#1'
+rc_is 0
+want="tasks: 12, 9 open (coord show '#N' reads each):
+  #4  -  Task 4
+  #6  -  Task 6
+  #7  -  Task 7
+  #8  -  Task 8
+  #9  -  Task 9
+  #10  -  Task 10
+  #11  -  Task 11
+  #12  -  Task 12
+  #13  -  Task 13
+  #5  closed  Task 5
+  and 2 more: #2 #3 (coord items --parent 1 --state all lists them)"
+got=$(printf '%s\n' "$out" | sed -n '/^tasks: /,/^  and /p')
+if [ "$got" = "$want" ]; then ok; else bad "the Mission's Tasks: $got"; fi
+run show '#4'
+rc_is 0; lacks '^tasks: '
+# find takes a word written as two words for the query's word: the line
+# holds every term, so it is not headed as a match on some of them.
+run issue-new --title 'Plans' --body 'Decide what to do next.' --actor codex@t
+run find todo
+rc_is 0; has '^#14  -  Plans$'; has '^    Decide what to do next\.$'; lacks 'no item has every term'
 export BUNKER_DB="$STUB_DIR/cache.db"
 # fetch reads a file by its hash (OPERATE §9, What is a file; REFERENCE,
 # Reading a file), from a comment, an Issue's body ('#N') or one sha256,
@@ -2999,7 +3059,7 @@ BUNKER_SYNC_REUSE=60 run state 101 waiting --key 'Waiting: review / 2026-12-01' 
 BUNKER_SYNC_REUSE=60 run items --turn waiting
 if [ "$out" = '#101  waiting  Legacy marker shapes' ]; then ok; else bad "a read after a write reused the sync before it: $out"; fi
 run version
-rc_is 0; has '^coord [0-9][0-9.]* \(schema 1, derived 3\)$'
+rc_is 0; has '^coord [0-9][0-9.]* \(schema 1, derived 4\)$'
 
 # The visibility check (store spec §7, §11): a read the cache serves without
 # a sync makes no call at all. The sync makes the one visibility GET and
@@ -3208,7 +3268,7 @@ fresh cache-offline-read
 run status 101
 want=$out
 STUB_OFFLINE=1 run status 101
-rc_is 0; has '^coord: warning: GitHub cannot be reached; reading the cache as of 20[0-9-]*T[0-9:]*Z$'
+rc_is 0; has '^coord: warning: GitHub cannot be reached; reading the cache as of 20[0-9-]{8} [0-9:]{5} \+00:00, [0-9a-z ]+ ago$'
 if [ "$(printf '%s\n' "$out" | grep -v '^coord: warning')" = "$want" ]; then ok; else bad "the offline read differs from the synced one"; fi
 rm -f "$BUNKER_DB"*
 STUB_OFFLINE=1 run status 101
@@ -3719,7 +3779,7 @@ has '^ok +cache: .*agrees with GitHub$'
 fresh doctor-pull-request
 edit_issue 105 '.state = "closed"'
 TZ=Asia/Tokyo run doctor
-has '^ok +cache: .*, synced 20[0-9-]+T[0-9:]+\+09:00, agrees with GitHub$'
+has '^ok +cache: .*, synced 20[0-9-]{8} [0-9:]{5} \+09:00, [0-9a-z ]+ ago, agrees with GitHub$'
 edit_issue 105 '.state = "open"'
 run doctor
 has '^ok +cache: .*agrees with GitHub$'
@@ -4478,10 +4538,10 @@ rc_is 2; has "^coord: --lead must be self, or the id a launch gave, "
 run claim 102 --lead "$A" --repo example/coord-demo
 rc_is 0; has "^claimed #102 as $A$"; entry_has 102 "^Lead: $A$"
 run claim 102 --lead "$A" --repo example/coord-demo
-rc_is 0; has "^claimed #102 already, as $A since [0-9-]+T[0-9:]+Z$"
+rc_is 0; has "^claimed #102 already, as $A since [0-9-]+ [0-9:]+ \+00:00, (under 1|[0-9]+) min ago$"
 w=$(writes)
 run claim 102 --lead "$B" --repo example/coord-demo
-rc_is 2; has "^coord: #102 is claimed by $A since [0-9-]+T[0-9:]+Z \(not by your --lead $B\); last change .*; not claimed\.$"
+rc_is 2; has "^coord: #102 is claimed by $A since [0-9-]+ [0-9:]+ \+00:00, (under 1|[0-9]+) min ago \(not by your --lead $B\); last change .*; not claimed\.$"
 has '^coord: Ask the human\. On their word, a lead takes it over: coord claim 102 --lead self --decided-by "<who, route, date>"\. A worker passes the --lead its launch gave; when a lead asks it to go on, the id coord claims shows for this Task\.$'
 # The gate stops another lead's gated write to the claimed Task, while that
 # lead's gated writes to another Task of the Mission and to the Mission go on.
@@ -4561,11 +4621,39 @@ printf c1 >"$STUB_DIR/board/103"
 run note 103 --body-file "$f" --lead "$B" --repo example/coord-demo
 rc_is 0; has '^posted note on #103'
 run claims --repo example/coord-demo
-has "^#103  claimed by $A since 2026-11-22T09:00Z, last change .*  \(closed: free\)  Closed Work Item$"
+has "^#103  claimed by $A since 2026-11-22 09:00 \+00:00, [0-9]+ days ago, last change .*  \(closed: free\)  Closed Work Item$"
 run close 103 --repo example/coord-demo
 rc_is 0; has '^#103 was already closed'; has '^released #103: it is closed$'
 run claims --repo example/coord-demo
 rc_is 0; has '^no claims: every Task is free$'
+# show '#N' of an open Task a lead claimed says who holds it and since
+# when, in this computer's zone with its age; a closed one, free, says none.
+printf 'Task claim: #102\n\nLead: %s\nSince: 2026-11-22T09:00:00Z\n' "$A" >"$STUB_DIR/board-commits/c2"
+printf c2 >"$STUB_DIR/board/102"; printf c1 >"$STUB_DIR/board/103"
+TZ=Asia/Tokyo run show '#102' --repo example/coord-demo
+rc_is 0; has "^claimed by $A since 2026-11-22 18:00 \+09:00, [0-9]+ days ago: that session holds this Task \(coord claims lists claims\)\$"
+run show '#103' --repo example/coord-demo
+rc_is 0; lacks '^claimed by'
+rm "$STUB_DIR/board/102" "$STUB_DIR/board/103"
+# A claim show cannot read is said not read, never left to read as free;
+# a Mission, which is never claimed, is not looked up.
+STUB_BOARD_FAIL=1 run show '#102' --repo example/coord-demo
+rc_is 0; has '^claim not read \(GitHub answered with an error\): coord claims says whether a session holds this Task$'
+run show '#102' --no-sync --repo example/coord-demo
+rc_is 0; has '^claim not read \(--no-sync\): '
+STUB_OFFLINE=1 run show '#102' --repo example/coord-demo
+rc_is 0; has '^claim not read \(GitHub cannot be reached\): '
+# A read that reuses the last sync and then finds GitHub out of reach says
+# so, not that GitHub answered with an error.
+run show '#102' --repo example/coord-demo
+BUNKER_SYNC_REUSE=60 STUB_OFFLINE=1 run show '#102' --repo example/coord-demo
+rc_is 0; has '^claim not read \(GitHub cannot be reached\): '
+run show '#102' --repo example/coord-demo
+rc_is 0; lacks '^claim'
+refs=$(grep -c 'git/ref' "$STUB_DIR/calls.log")
+run show '#104' --repo example/coord-demo
+rc_is 0; lacks '^claim'
+if [ "$(grep -c 'git/ref' "$STUB_DIR/calls.log")" = "$refs" ]; then ok; else bad "show of a Mission looked up a claim"; fi
 # The gate fails closed: a claim, or a claimed Task, it cannot read stops the write.
 run claim 102 --lead "$A" --repo example/coord-demo
 w=$(writes)
@@ -4593,7 +4681,7 @@ rc_is 2; has '^coord: #102 is a Task of #104, and is on its desk: move #104; not
 run desk-take x --lead "$A" --repo example/coord-demo
 rc_is 0; has "^took desk 'x' as $A$"
 run note 104 --body-file "$f" --lead "$B" --desk y --repo example/coord-demo
-rc_is 2; has "^coord: #104 is on desk 'x', outside your desk 'y', and held by $A since [0-9-]+T[0-9:]+Z; nothing written\.$"
+rc_is 2; has "^coord: #104 is on desk 'x', outside your desk 'y', and held by $A since [0-9-]+ [0-9:]+ \+00:00, (under 1|[0-9]+) min ago; nothing written\.$"
 run desk-drop x --lead "$A" --repo example/coord-demo
 rc_is 0; has "^left desk 'x': "
 run desk-free x --repo example/coord-demo
@@ -4611,10 +4699,10 @@ if [ "$(wc -l <"$STUB_DIR/calls.log")" = "$n" ]; then ok; else bad "an ended com
 # reads the winner and stops; one whose own claim won says so.
 fresh claims-race
 STUB_BOARD_RACE=claude-code@dev2/lead-z run claim 102 --lead "$A" --repo example/coord-demo
-rc_is 2; has '^coord: #102 is claimed by claude-code@dev2/lead-z since 2026-11-22T09:00Z \(not by your --lead .*; not claimed\.$'
+rc_is 2; has '^coord: #102 is claimed by claude-code@dev2/lead-z since 2026-11-22 09:00 \+00:00, [0-9]+ days ago \(not by your --lead .*; not claimed\.$'
 rm -r "$STUB_DIR/board" "$STUB_DIR/board-raced"
 STUB_BOARD_RACE=$A run claim 102 --lead "$A" --repo example/coord-demo
-rc_is 0; has "^claimed #102 already, as $A since 2026-11-22T09:00Z$"
+rc_is 0; has "^claimed #102 already, as $A since 2026-11-22 09:00 \+00:00, [0-9]+ days ago$"
 # A repository with no commit has no refs: writes go on, and a claim says
 # what gives it one.
 STUB_EMPTY=1 COORD_ACTOR=codex run note 101 --body-file "$f" --repo example/coord-demo
@@ -4758,7 +4846,7 @@ rc_is 0
 run claim 3 --lead "$B"
 run claims
 rc_is 0
-if [ "$(printf '%s\n' "$out" | sed 's/since [^,]*, last change [^ ]*/T/')" = "#2  claimed by $A T  A task
+if [ "$(printf '%s\n' "$out" | sed 's/since .*, last change .* ago/T/')" = "#2  claimed by $A T  A task
 #3  claimed by $B T  Another task" ]; then ok; else bad "claims on a local record"; fi
 run export
 lacks 'lead-a|lead-b'
@@ -4800,7 +4888,7 @@ run show '#2'
 has "^Desk: docs \(Mission #1\)$"
 # Another named lead and a lead with no desk named are refused, naming the holder.
 run note 1 --body-file "$f" --lead "$B" --desk docs
-rc_is 2; has "^coord: #1 is on desk 'docs', held by $A since [0-9-]+T[0-9:]+Z; nothing written\.$"
+rc_is 2; has "^coord: #1 is on desk 'docs', held by $A since [0-9-]+ [0-9:]+ \+00:00, (under 1|[0-9]+) min ago; nothing written\.$"
 p note 1 --body-file "$f"
 rc_is 2; has "held by $A since .*; nothing written\.$"; has ' coord desk-free docs '
 p note 1 --body-file "$f" --except docs
@@ -5072,7 +5160,7 @@ out=$("$cfg/bunker/coord" show '#1' 2>&1)
 has '^decisions: 22, the newest 20 here, oldest first; older ones, which may still hold: [0-9]+ [0-9]+ \(coord show <id>\)'; has ': Decision 21\.$'; lacks ': Decision 1\.$'
 # A note that set the state and is a decision, pushed out of the newest 20,
 # is still printed as the state.
-has '^state: [0-9]+ \([0-9-]{10}\): ⏳ Waiting: review 2099-01-01$'
+has '^state: [0-9]+ \([0-9-]{10} [0-9:]{5} \+00:00, (under 1|[0-9]+) min ago\): ⏳ Waiting: review 2099-01-01$'
 unset COORD_ACTOR
 
 # Body integrity through --body: quotes, backquotes, $(…), Markdown on

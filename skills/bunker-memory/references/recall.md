@@ -28,7 +28,9 @@ coord find <words>
 
 It searches Issue titles and bodies, notes, the page and its entries in its
 local cache, so a word said in a note or a decision is found, not only in a
-title. Case and full-width or half-width forms do not matter (accents do), and
+title. Case and full-width or half-width forms do not matter (accents do),
+nor does a hyphen between two letters, and a word also matches as two
+whole words (todo, to-do and to do match; "to document" does not), and
 Japanese words match inside a sentence. Each result is one Issue or entry:
 
 ```
@@ -62,8 +64,8 @@ Japanese words match inside a sentence. Each result is one Issue or entry:
 - `#N`, or the number alone, jumps to that Issue.
 
 Options: `--state`, `--turn`, `--kind` (`note`, or `context` for the page
-and its entries, narrows to those), `--label`, `--since` and `--until`,
-`--limit N` (10 by default, at most 50), and `--json`. Filters apply
+and its entries, narrows to those), `--label`, `--since` and `--until`
+(dates in this computer's zone, as `show` prints them), `--limit N` (10 by default, at most 50), and `--json`. Filters apply
 before the limit. An entry without a `verified:` date falls outside any `--since` or `--until` range.
 In `--json`, `match` is `all` when a line holds every word, `any` when none
 does, and `number` for a `#N` jump. The cache syncs before each read.
@@ -133,8 +135,9 @@ answer as step 1 says. Without `coord`, use the `gh` searches below.
    status N` says which holds); where it has no previews, `coord status
    N` lists the note ids and unmarked comment ids, each oldest first:
    take both by id and read back from the highest with `coord show <id>`
-   until one has such a line. List the Tasks with `coord items --parent N
-   --state all`. Without `coord`, `gh`
+   until one has such a line. `coord show '#N'` of a Mission lists its
+   Tasks, closed ones too (all of them: `coord items --parent N --state
+   all`); read the one the talk is about. Without `coord`, `gh`
    reads them, and the thread, which comes in pages, needs `jq`:
 
    ```sh

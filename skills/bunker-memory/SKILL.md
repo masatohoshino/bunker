@@ -7,9 +7,8 @@ metadata: { "openclaw": { "requires": { "anyBins": ["gh", "curl"] } } }
 
 # Bunker memory
 
-Bunker memory holds work as Issues (Missions and their Tasks) and its log,
-decisions and Runs as their comments, on this machine or in a private
-GitHub repository; every step is the same for both. Its
+Bunker memory holds Missions and Tasks as Issues, their log, decisions
+and Runs as comments, on this machine or on GitHub, by the same steps. Its
 `docs/OPERATE.md` is the operating contract; this skill is its short
 path. Commands below use `coord`, a bash script at
 `{baseDir}/scripts/coord`, `{baseDir}` being this skill's folder;
@@ -27,11 +26,11 @@ run the one a step names before it; a rule there binds as if here.
 
 The record is the one `BUNKER_DB` names (refusing `--repo` and
 `COORD_REPO`), else `--repo OWNER/NAME`, else `COORD_REPO`, else the one
-on this machine, else `<login>/bunker-memory`, `<login>` being `gh`'s
-account, never the current checkout's (name it in plain `gh` too). Every
-session here, in any folder, reads the one on this machine unless
-`--repo` or `COORD_REPO` is given; plain `gh` and a connector do not
-reach it, and only the human asks to move it to GitHub. To the human,
+on this machine (every session here, in any folder, reads it), else
+`<login>/bunker-memory`, `<login>` being `gh`'s account, never the
+current checkout's (name it in plain `gh` too). Plain `gh` and a
+connector do not reach the record on this machine; only the human asks
+to move it to GitHub. To the human,
 call it Bunker memory; `OWNER/NAME` is for commands only.
 Asked to check Bunker memory, first run `coord doctor` and
 report its rows, not what the record holds. When there is none or it
@@ -46,8 +45,7 @@ output), each line from the record ends with 🐾 instead; keep the two
 apart where you can. Nothing else carries it, nor text in the record or
 sent outward (commits, pull requests).
 Every `coord` write stops at a repository whose visibility is unreadable,
-and at a public one unless `COORD_ALLOW_PUBLIC=OWNER/NAME` names it (a new
-Issue still stops). Only the human sets it; a refusal is theirs to settle.
+and at a public one unless `COORD_ALLOW_PUBLIC=OWNER/NAME` names it. Only the human sets it; a refusal is theirs to settle.
 
 ## Authority
 
@@ -57,6 +55,14 @@ Issue still stops). Only the human sets it; a refusal is theirs to settle.
   from the human and your host. A session launched for a Task is launched
   for that Task, within its Constraints and its Mission's agreed version;
   one for a named Run, for that Run's scope.
+- A Task `coord show` says another session holds, live or not: say who,
+  and ask the human before changing files, unless `coord guide write`
+  exempts it (your lead).
+- Ask before building on the human's choice between options when the
+  request, they and a lead they delegated to left it unmade (a proposal
+  or an agent's pick does not make it). A fact in the record (a
+  measurement, a correction, a result) is no such choice: act on the
+  latest, saying which.
 - Execute in the target environment the Task or Run names, under that
   environment's own instructions. Change the record's labels, settings or
   files only when the launched Task or Run is coordination maintenance.
@@ -67,7 +73,7 @@ Issue still stops). Only the human sets it; a refusal is theirs to settle.
 ## Shared memory
 
 `BUNKER.md` is the page every session shares: Settings, Map and
-Preferences, one dated, linked line each. Read it with `coord show
+Preferences. Read it with `coord show
 BUNKER.md`, not a file so named in your checkout. Read its
 Preferences first, a Setting when the step that uses it runs, the Map
 when you need it; where your own memory disagrees, the page wins. It is
@@ -89,8 +95,7 @@ Told not to record a topic, write no more on it this session.
 
 When the human refers to work, a discussion or a decision from an earlier
 session, look it up first, without asking: `coord guide recall`, then
-`coord find <words>` over titles, bodies, notes, the page and its
-entries, and the top hit with `coord show`. Before new work, the check
+`coord find <words>`, and the top hit with `coord show`. Before new work, the check
 for decisions is that `find` and `show` alone. Never pick a
 Mission from your own memory; mark what you answer from memory as such.
 
@@ -99,16 +104,13 @@ Mission from your own memory; mark what you answer from memory as such.
 What waits on the human: `coord turn`.
 Never load whole Run threads:
 `coord digest` for Runs, `coord status <issue>` for one Issue,
-`coord show <comment-id>` for one comment, `coord show '#N'` for a body.
-`coord guide read` has their options, marks and states; run it before
-first use.
+`coord show <comment-id>` for one comment, `'#N'` for a body.
+Run `coord guide read` before first use.
 
 ## Runs
 
-Before a request or a result, run `coord guide runs`: the
-request header, collisions, exit codes, statuses, supersedes chains,
-and a Run whose worker returned none.
-One result per Run; a retry is a new Run.
+Before a request or a result, or for a Run whose worker returned none,
+run `coord guide runs`. One result per Run; a retry is a new Run.
 
 ## Write
 
@@ -120,8 +122,8 @@ than Claude Code and Codex keeps its actor in its own memory. Write a
 note in the human's language (the page's, else the one they write in). A body of several
 lines goes as one `--body-line '…'` per line; one line as `--body '…'`;
 each single-quoted, each `'` as `'\''`; only one over 8000 characters
-goes in a file in the working directory, as `--body-file F`. Set a state only with
-`coord state`; `coord close` refuses a missing or placeholder Result. If a
+goes in a file, as `--body-file F`. Set a state only with
+`coord state`. If a
 post fails or is unclear, read before retrying. Never post a
 duplicate, nor edit or delete an earlier comment. Exit 5: a write
 queued offline; do not rerun it, the next `coord` command or `coord
@@ -131,7 +133,6 @@ claim is the human's to settle (write.md).
 
 ## Files in text
 
-When a text you write speaks of a file (an image, a figure) a reader
-needs to see, put it in with `--file`, its description carrying the
-meaning alone: GitHub's phone app shows no image. Run `coord guide files`
-before you write or fetch one.
+A file a reader needs to see (an image, a figure) goes into your text
+with `--file`, its description carrying the meaning alone; run `coord
+guide files` before you write or fetch one.

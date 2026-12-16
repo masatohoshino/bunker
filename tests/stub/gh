@@ -26,6 +26,7 @@
 #   STUB_CREATE_FAIL=after create the Issue, then fail (outcome uncertain)
 #   STUB_CREATE_FAIL=before fail without creating
 #   STUB_SUB_FAIL=1        adding a sub-issue fails without a change
+#   STUB_SUB_FAIL=list     listing a Mission's sub-issues fails with HTTP 502
 #   STUB_OLD_NAME=OWNER/N  an old name of the repository (renamed): GitHub serves every
 #                          request through it, reads and writes, as the repository
 #   STUB_REPO_JSON=JSON    merged into the repository read (has_issues,
@@ -373,6 +374,7 @@ case "$method $rest" in
     jq --argjson n "$n" '.[] | select(.number == $n)' "$d/issues.json"
     [ "${STUB_CREATE_FAIL:-}" != after ] || { echo "gh: HTTP 502" >&2; exit 1; } ;;
   "GET issues/"*/sub_issues)
+    [ "${STUB_SUB_FAIL:-}" != list ] || { echo "gh: HTTP 502" >&2; exit 1; }
     n=${rest#issues/}; n=${n%/sub_issues}
     jq --argjson n "$n" 'map(select(.parent == $n))' "$d/issues.json" ;;
   "POST issues/"*/sub_issues)

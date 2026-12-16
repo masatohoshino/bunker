@@ -10,27 +10,28 @@
 ## インストール
 
 1. プロジェクトのフォルダで `claude` を起動します。
-2. 次のように入力します。
+2. フォルダを信頼するか Claude Code がたずねたら、2 つめの選択肢の **Yes, I trust this folder** を選びます。
+3. 次のように入力します。
 
    ```text
    /plugin marketplace add masatohoshino/bunker
    ```
 
-3. 次のように入力します。
+4. 次のように入力します。
 
    ```text
    /plugin install bunker@bunker
    ```
 
-4. 次のように入力します。
+5. 次のように入力します。
 
    ```text
    Bunker の記憶をセットアップして
    ```
 
-5. セットアップの返答で bunker の許可ルールを提案されたら、はい か いいえ で答えます。はい なら、Claude Code は Bunker の記憶の読み取りとテキストの書き込みを、毎回たずねずに行います（[何を許可するか](../REFERENCE.md#claude-code)、英語）。書き込む前に Claude Code がたずねたら、**Yes** を選びます。
+6. セットアップの返答で bunker の許可ルールを提案されたら、はい か いいえ で答えます。はい なら、Claude Code は Bunker の記憶の読み取りとテキストの書き込みを、毎回たずねずに行います（[何を許可するか](../REFERENCE.md#claude-code)、英語）。いいえ なら、どのセッションでも bunker のコマンドのたびにたずねるので、最初の計画だけで何度も承認することがあります。書き込む前に Claude Code がたずねたら、**Yes** を選びます。
 
-途中で Claude Code が自分の確認（フォルダを信頼するか、どこにインストールするか、bunker のスキルを使うか）をたずねたら、**Yes** か最初の選択肢を選びます。
+途中で Claude Code が自分の確認（どこにインストールするか、bunker のスキルを使うか）をたずねたら、**Yes** か最初の選択肢を選びます。
 
 ## 確かめる
 

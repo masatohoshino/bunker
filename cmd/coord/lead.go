@@ -591,6 +591,7 @@ func leadPrint(rec map[string]interface{}, recItems []interface{}, threads map[s
 		nowsec = leadSecs(s)
 	}
 	sec, frac := math.Modf(nowsec)
+	clock = func() time.Time { return time.Unix(int64(sec), int64(frac*1e9)) }
 	today := time.Unix(int64(sec), int64(frac*1e9)).In(time.Local).Format("2006-01-02")
 	age := func(t interface{}) string {
 		if t == nil {
@@ -1253,10 +1254,7 @@ func leadPage(nowsec float64) (prefs, changes []string) {
 		if len(co) > 0 {
 			who += " with " + strings.Join(co, ", ")
 		}
-		when := jStr(jGet(jGet(jGet(c, "commit"), "author"), "date"))
-		if t, err := time.Parse(time.RFC3339, when); err == nil {
-			when = t.UTC().Format("2006-01-02 15:04")
-		}
+		when := minute(jStr(jGet(jGet(jGet(c, "commit"), "author"), "date")))
 		short := sha
 		if len(short) > 7 {
 			short = short[:7]
@@ -1348,7 +1346,7 @@ func localPageNotes(since string) []string {
 		rows.Scan(&at, &who, &text, &n)
 		for _, l := range linesOf(text) {
 			if strings.HasPrefix(l, "Page: ") {
-				ls = append(ls, firstN(strings.Replace(at, "T", " ", 1), 16)+"  "+who+"  #"+strconv.FormatInt(n, 10)+"  "+cutRunes(strings.TrimPrefix(l, "Page: "), 200))
+				ls = append(ls, minute(at)+"  "+who+"  #"+strconv.FormatInt(n, 10)+"  "+cutRunes(strings.TrimPrefix(l, "Page: "), 200))
 			}
 		}
 	}

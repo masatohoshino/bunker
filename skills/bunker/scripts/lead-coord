@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# lead-coord: coord for the lead's own writes. With --lead self in Claude
+# Code, coord reads the session list of this configuration directory (claude
+# agents --json, --host-sessions) at this moment, so it can see whether the
+# session that has claimed a Task is still live and take the claim over when
+# it is not. Otherwise it runs coord as it is. Nothing is kept: the list is
+# read for each command and removed after it.
+set -euo pipefail
+
+coord=$(cd "$(dirname "$0")" && pwd)/../../bunker-memory/scripts/coord
+self=false prev=''
+for a in "$@"; do
+  [ "$prev" = --lead ] && [ "$a" = self ] && self=true
+  prev=$a
+done
+[ "$self" = false ] || [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || set -- "$@" --host-sessions
+exec "$coord" "$@"

@@ -1,0 +1,4 @@
+# Text files are checked out with LF line ends on every platform: the bash
+# scripts do not run with CRLF ("bash\r"), and coord copies the plugin's
+# connector.md into a record as it is written here.
+* text=auto eol=lf

@@ -1,0 +1,66 @@
+# bunker rules for Codex. A plugin cannot bring rules, so this file sits in
+# the plugin with a placeholder, and setup beside it writes it where Codex
+# reads it, with the launcher beside it as the two paths the rule below
+# names, in the bunker folder of <home>; that folder's path never changes,
+# and the launcher runs the helpers of whichever version of bunker is
+# installed, so the rules are written once. With <root> the installed
+# plugin's directory (two folders above the skill's), the bunker-maintenance
+# skill (setup and repair) runs `<root>/codex/setup --check`, which only
+# compares and prints what is missing or stale. When something is, it runs
+# `<root>/codex/setup` outside the sandbox, without asking the human (Codex
+# itself asks once, since it writes outside the workspace), and reports it
+# with what else it created: deleting `<home>/rules/bunker.rules` and
+# `<home>/bunker` (<home> being $CODEX_HOME, by default ~/.codex) undoes it,
+# and each call runs sandboxed again. A check only compares and reports.
+# Until they are current, Codex runs each helper call in its sandbox, where
+# the helper stops and says to repair, so setup and repair do this first. A
+# plain `gh api` call always asks: no rule here allows it, since that would
+# let any `gh api` call, to any repository the gh login can reach, run
+# without asking.
+#
+# Codex reads rules when a session starts, so new rules apply from the
+# next session: after writing them, tell the human to quit Codex, start it
+# again and ask for the same again, and stop.
+#
+# An "allow" rule runs the matching command outside the sandbox without
+# asking. A rule matches a prefix of the command: whatever follows the prefix
+# is allowed too, so only commands that cannot start another program are here.
+# Codex matches the path only as one plain word, so run the helpers by
+# these paths in full and unquoted, with no ~ or $HOME in them; a path a
+# shell needs quoted (a space in it, say) never matches, so setup refuses
+# one.
+#win
+#win On Windows, Codex runs each command in PowerShell, which cannot run
+#win the launcher, a bash script: there setup also writes coord.ps1 and
+#win lead-digest.ps1 beside it, which run it with Git Bash, and the rule
+#win names those. Run them as the rule writes them, from PowerShell,
+#win Codex's own shell, and quote each argument that holds @, #, a comma,
+#win $ or a bracket (--actor 'codex@pc'). Bare, those are PowerShell
+#win syntax, and through cmd /c, bash or & the command is another one:
+#win then no rule matches, and Codex asks or runs it in the sandbox; a
+#win repair changes nothing. Text holding a double quote, or a word
+#win starting with @, reaches coord changed: put it in the body file, and
+#win reword such a title or key. When PowerShell says running scripts
+#win is disabled, tell the human to run this once in PowerShell, then ask
+#win again:
+#win Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+#win PowerShell cannot run codex/setup either, a bash script: run it
+#win with Git for Windows' bash.exe, the path in quotes,
+#win & '<Git>/bin/bash.exe' '<root>/codex/setup' --check
+#win and the same without --check to write.
+
+# The two helpers, by the launcher's path only: a script of the same name
+# anywhere else, which the sandboxed agent could write, does not match. The
+# sandbox cannot write the plugin's folder, nor <home> when it is a .codex
+# folder at the top of a writable root (the home folder as the workspace,
+# say); it can write bunker's coord program in bunker's data directory
+# whenever a writable root holds that.
+prefix_rule(
+    pattern = [[
+        "@CODEX_DIR@/coord@EXT@",
+        "@CODEX_DIR@/lead-digest@EXT@",
+    ]],
+    decision = "allow",
+    justification = "bunker helper scripts; they read and write the record through gh api, and coord also reads and writes files it is given",
+    not_match = ["coord status 12", "./coord status 12", "lead-digest"],
+)

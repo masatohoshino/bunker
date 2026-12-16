@@ -1,0 +1,5 @@
+interface:
+  display_name: "Shared memory"
+  short_description: "Remember decisions and pick up where the last session stopped"
+  icon_small: "../../assets/art/icon/icon.svg"
+  icon_large: "../../assets/art/icon/icon.png"

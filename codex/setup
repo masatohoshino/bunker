@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# codex/setup: writes bunker's Codex rules (bunker.rules beside this) to
+# <home>/rules/bunker.rules, and the launcher beside this as coord and
+# lead-digest in <home>/bunker/, the two paths the rules name. <home> is
+# CODEX_HOME, else ~/.codex. On Windows it also writes launcher.ps1 as
+# coord.ps1 and lead-digest.ps1 there, the paths the rules name instead,
+# since Codex runs each command in PowerShell. With --check it only
+# compares: it exits 0 when all are current, 1 when one is stale, 2 when
+# one is missing. Without it, it writes those that are not current; it
+# runs outside Codex's sandbox, which cannot write the rules.
+set -euo pipefail
+
+check=''
+case ${1:-} in
+  '') ;;
+  --check) check=1 ;;
+  *) echo "usage: codex/setup [--check]" >&2 && exit 2 ;;
+esac
+here=$(cd "$(dirname "$0")" && pwd)
+root=${here%/codex}
+home=${CODEX_HOME:-$HOME/.codex}
+# A home in Windows' form (C:\Users\...) is read in the form Git Bash's pwd gives.
+case $home in [A-Za-z]:[\\/]*) ! command -v cygpath >/dev/null || home=$(cygpath -u "$home") ;; esac
+plugins=${root%/*}
+# The launcher runs the newest folder in the one that holds this plugin, so
+# that folder must be Codex's, which a sandboxed command cannot write.
+case $plugins in
+  "$home"/plugins/cache/*/*) ;;
+  *) printf 'codex/setup: %s is not a plugin Codex installed in %s/plugins/cache; nothing written\n' "$root" "$home" >&2 && exit 2 ;;
+esac
+# Codex matches a rule only when the command starts with the path as one
+# plain shell word: quoted, as a space needs, it never matches. So the path
+# is checked as the rule names it. On Windows that is the UTF-8 form
+# PowerShell, Codex's shell there, takes unquoted (C:/Users/...), whatever
+# Git Bash's locale, in which letters outside ASCII (an account name in
+# Japanese, say) are plain, and a Unicode space (the full-width one) or a
+# curly quote or long dash is syntax; elsewhere, where only ASCII is tried,
+# the path itself.
+dir=$home/bunker
+win=''
+case $(uname -s) in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
+refuse() { # path
+  if [ -n "$win" ]; then
+    printf 'codex/setup: %s has a space or a character PowerShell reads as syntax, so no rule can name it: start Codex with CODEX_HOME set to a folder without them (C:/codex-home, say), install bunker there and set it up again; nothing written\n' "$1" >&2
+  else
+    printf 'codex/setup: %s has a character other than ASCII letters, digits and /._-, the only ones a rule here can name: start Codex with CODEX_HOME set to a folder of those (~/codex-home, say), install bunker there and set it up again; nothing written\n' "$1" >&2
+  fi
+  exit 2
+}
+case $dir in *'
+'*) refuse "$dir" ;; esac
+rdir=$dir
+if [ -n "$win" ]; then
+  rdir=$(cygpath -m -C UTF8 "$dir") || { printf 'codex/setup: cygpath cannot convert %s to the form the rules name; nothing written\n' "$dir" >&2 && exit 2; }
+fi
+rest=$(printf '%s' "${rdir#[A-Za-z]:}" | LC_ALL=C tr -d 'A-Za-z0-9/._-')
+if [ -n "$win" ] && ! printf '%s' "$rest" | LC_ALL=C grep -q "$(printf '\302[\205\240]\\|\341\232\200\\|\342\200[\200-\212\223-\225\230-\236\250\251\257]\\|\342\201\237\\|\343\200\200')"; then
+  rest=$(printf '%s' "$rest" | LC_ALL=C tr -d '\200-\377')
+fi
+[ -z "$rest" ] || refuse "$rdir"
+
+render() { # placeholder, value, file beside this
+  LC_ALL=C sed "s|@$1@|$(printf '%s' "$2" | LC_ALL=C sed 's/[|&\\]/\\&/g')|g" "$here/$3"
+}
+launcher=$(render PLUGINS "$plugins" launcher)
+to=$home/rules/bunker.rules
+# On Windows the rules name the PowerShell launchers in the form PowerShell
+# takes unquoted (C:/Users/...), and keep the lines marked #win, which
+# elsewhere are left out.
+ps1=''
+if [ -n "$win" ]; then
+  rules=$(render CODEX_DIR "$rdir" bunker.rules | sed -e 's/@EXT@/.ps1/' -e 's/^#win/#/')
+  ps1=$(render BASH "$(cygpath -w /)bin\\bash.exe" launcher.ps1)
+else
+  rules=$(render CODEX_DIR "$dir" bunker.rules | sed -e 's/@EXT@//' -e '/^#win/d')
+fi
+
+rc=0 todo=''
+compare() { # file, what it should hold
+  if [ ! -f "$1" ]; then
+    rc=2 todo="$todo $1"
+  elif [ "$(cat "$1")" != "$2" ]; then
+    [ "$rc" = 2 ] || rc=1
+    todo="$todo $1"
+  fi
+}
+compare "$to" "$rules"
+compare "$dir/coord" "$launcher"
+compare "$dir/lead-digest" "$launcher"
+[ -z "$ps1" ] || { compare "$dir/coord.ps1" "$ps1"; compare "$dir/lead-digest.ps1" "$ps1"; }
+if [ "$rc" = 0 ]; then
+  echo "bunker's Codex rules and launcher are current; nothing written"
+  exit 0
+fi
+if [ -n "$check" ]; then
+  echo "bunker's Codex rules or launcher are $([ "$rc" = 2 ] && echo missing || echo stale):$todo"
+  exit "$rc"
+fi
+mkdir -p "$home/rules"
+(umask 077 && mkdir -p "$dir")
+printf '%s\n' "$rules" >"$to"
+printf '%s\n' "$launcher" >"$dir/coord"
+printf '%s\n' "$launcher" >"$dir/lead-digest"
+[ -z "$ps1" ] || { printf '%s\n' "$ps1" >"$dir/coord.ps1"; printf '%s\n' "$ps1" >"$dir/lead-digest.ps1"; }
+chmod 755 "$dir/coord" "$dir/lead-digest"
+echo "wrote$todo"

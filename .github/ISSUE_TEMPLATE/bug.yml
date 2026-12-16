@@ -1,0 +1,59 @@
+name: Bug
+description: bunker did something other than what its documents say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This Issue is public. Leave out the name of your record's repository,
+        your computer's name, file paths (they hold your user name), your
+        label names and anything from the record itself.
+  - type: input
+    id: version
+    attributes:
+      label: bunker version
+      description: Ask your agent to run `coord version`; paste its output.
+      placeholder: coord 0.39.0 (schema 1, derived 3)
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Agent and operating system
+      placeholder: Claude Code 2.1 on macOS 15
+    validations:
+      required: true
+  - type: dropdown
+    id: record
+    attributes:
+      label: Where the memory is kept
+      options:
+        - A private GitHub repository
+        - On this machine
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What you asked your agent, or the command you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what you expected
+      description: >-
+        Include the message `coord` printed, if any, without the repository
+        name and paths in it.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: coord doctor
+      description: >-
+        Ask your agent to run `coord doctor`; paste its output. Replace the
+        repository, computer and label names, the file paths and the
+        `you write as` line in it first.
+      render: text

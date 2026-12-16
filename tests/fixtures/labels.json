@@ -1,0 +1,7 @@
+[
+ {"name": "🎯 mission", "color": "8250df"},
+ {"name": "🙋 needs decision", "color": "d73a4a"},
+ {"name": "✋🏽 needs action", "color": "e16f24"},
+ {"name": "⏳ waiting", "color": "fbca04"},
+ {"name": "bug", "color": "d73a4a"}
+]

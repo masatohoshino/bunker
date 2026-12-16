@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# build-coord: builds the coord binaries a bunker release carries.
+#   tools/build-coord            cross-compiles linux, darwin and windows on
+#                                amd64 and arm64 into dist/, with SHA256SUMS,
+#                                LICENSE and THIRD_PARTY_NOTICES
+#   tools/build-coord --install  builds the binary for this machine where the
+#                                launcher looks for it (BUNKER_DIR, else the
+#                                bunker data directory), for tests and local use
+# The version is the launcher's VERSION. GO names the go command (default go).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+go=${GO:-go}
+version=$(sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "$root/skills/bunker-memory/scripts/coord")
+[ -n "$version" ] || { echo "build-coord: no VERSION line in the launcher" >&2; exit 1; }
+
+build() { # goos goarch output
+  (cd "$root" && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 "$go" build -trimpath -ldflags "-s -w -X main.version=$version" -o "$3" ./cmd/coord)
+}
+
+case "${1:-}" in
+  --install)
+    os=$("$go" env GOOS) arch=$("$go" env GOARCH) exe=''
+    [ "$os" != windows ] || exe=.exe
+    if [ -n "${BUNKER_DIR:-}" ]; then
+      dir=$BUNKER_DIR
+    else
+      case "$os" in
+        linux) dir=${XDG_DATA_HOME:-$HOME/.local/share}/bunker ;;
+        darwin) dir="$HOME/Library/Application Support/bunker" ;;
+        windows)
+          [ -n "${LOCALAPPDATA:-}" ] || { echo "build-coord: LOCALAPPDATA is not set; set BUNKER_DIR to a directory you can write" >&2; exit 1; }
+          dir="$(cygpath -u "$LOCALAPPDATA")/bunker"
+          ;;
+        *) echo "build-coord: the launcher runs on linux, darwin and windows, not $os" >&2; exit 1 ;;
+      esac
+    fi
+    mkdir -p "$dir/bin"
+    build "$os" "$arch" "$dir/bin/coord-$version-$os-$arch$exe"
+    ;;
+  '')
+    dist=$root/dist
+    rm -rf "$dist"
+    mkdir -p "$dist"
+    for os in linux darwin windows; do
+      for arch in amd64 arm64; do
+        exe=''
+        [ "$os" != windows ] || exe=.exe
+        build "$os" "$arch" "$dist/coord-$os-$arch$exe"
+      done
+    done
+    (
+      cd "$dist"
+      if command -v sha256sum >/dev/null; then sha256sum coord-*; else shasum -a 256 coord-*; fi
+    ) >"$dist/SHA256SUMS.tmp"
+    mv "$dist/SHA256SUMS.tmp" "$dist/SHA256SUMS"
+    cp "$root/LICENSE" "$dist/LICENSE"
+    cp "$root/THIRD_PARTY_NOTICES" "$dist/THIRD_PARTY_NOTICES"
+    printf 'build-coord: coord %s for 6 platforms in %s; attach every file there to the release v%s\n' "$version" "$dist" "$version"
+    ;;
+  *)
+    echo "usage: tools/build-coord [--install]" >&2
+    exit 2
+    ;;
+esac

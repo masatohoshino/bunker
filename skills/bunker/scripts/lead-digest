@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# lead-digest: one-screen status for a lead session.
+# Reads the record through coord (Bunker memory on GitHub or on this
+# machine) and the local sessions of each host found here (Claude Code,
+# OpenClaw); it writes nothing of its own (coord, as on any read, sends
+# writes queued offline). The record holds the work, sessions are the
+# workers.
+set -euo pipefail
+
+coord=$(cd "$(dirname "$0")" && pwd)/../../bunker-memory/scripts/coord
+repo=''
+# The lead's own Actor, <harness>@<cell>: a Task whose latest Session note
+# names another cell is held there, not waiting for a session here.
+actor=${COORD_ACTOR:-}
+usage() { echo "usage: lead-digest [--brief] [--repo OWNER/NAME] [--actor HARNESS@CELL] [--lead self|ID] [--missions N,M | --desk D,E | --except D,E]" >&2; exit 2; }
+# --missions N,M, the Missions the human started this lead for, shows only
+# those Missions and their Tasks, and counts the others. --desk D,E, the
+# desks the human started this lead for, shows only the work on those it
+# holds; --except D,E all but the work on those desks. --lead names this
+# lead, so the Desks table marks its own desks.
+# --brief prints only the warnings about whom to trust, the human's turn and
+# the waiting items that are due, and reads only what those need: what a lead
+# reads again after its context was compacted.
+repo_set='' actor_set='' missions='' desk_set='' desk='' except_set='' except='' lead='' brief=false
+while [ $# -gt 0 ]; do # each option once, with its value
+  if [ "$1" = --brief ]; then
+    [ "$brief" = false ] || usage
+    brief=true
+    shift
+    continue
+  fi
+  [ $# -ge 2 ] || usage
+  case "$1" in
+    --repo) [ -z "$repo_set" ] || usage; repo_set=1 repo=$2 ;;
+    --actor) [ -z "$actor_set" ] || usage; actor_set=1 actor=$2 ;;
+    --missions) [ -z "$missions" ] && [ -n "$2" ] || usage; missions=$2 ;;
+    --desk) [ -z "$desk_set" ] || usage; desk_set=1 desk=$2 ;;
+    --except) [ -z "$except_set" ] || usage; except_set=1 except=$2 ;;
+    --lead) [ -z "$lead" ] && [ -n "$2" ] || usage; lead=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+# The digest itself is coord's (coord lead-digest); with --host-sessions it
+# reads the local sessions of each host found here (Claude Code's background
+# sessions, and OpenClaw's session store across its agents). --brief reads
+# no sessions.
+set -- lead-digest
+[ "$brief" = false ] || set -- "$@" --brief
+[ -z "$actor" ] || set -- "$@" --actor "$actor"
+[ -z "$repo_set" ] || set -- "$@" --repo "$repo"
+[ -z "$missions" ] || set -- "$@" --missions "$missions"
+[ -z "$desk_set" ] || set -- "$@" --desk "$desk"
+[ -z "$except_set" ] || set -- "$@" --except "$except"
+[ -z "$lead" ] || set -- "$@" --lead "$lead"
+[ "$brief" = true ] || set -- "$@" --host-sessions
+# A lead reads --brief again after a compaction, which keeps the lead
+# skill but not report-format.md, read once: its 🐾 rule comes back here.
+[ "$brief" = false ] || echo "In each reply, 🐾 ends what you read from Bunker memory or wrote to it in that reply: once, at the end of the largest title, heading, lead-in line, sentence or paragraph that rests wholly on it (nothing under it is marked), else on each such line; never on your own words, a proposal or a decision card (report-format.md in the lead skill's references)."
+exec "$coord" "$@"

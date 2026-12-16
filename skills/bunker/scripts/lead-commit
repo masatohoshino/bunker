@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# lead-commit: the lead's commit of a worker's change (OPERATE §3).
+# Checks the checkout a worker wrote, lists what would be committed and what is
+# left out, and with `commit` commits exactly the named paths with the lead's
+# message file. It pushes only with --push, and never force-pushes. It runs no
+# hook and no fsmonitor, and refuses before running any git that could apply a
+# filter or diff driver the worker's files ask for.
+#
+#   lead-commit check  <checkout> [--identity-from <dir>] <path>...
+#   lead-commit commit <checkout> --message-file <file> [--identity-from <dir>]
+#                      [--push] <path>...
+#
+# The commit carries the user.name and user.email git finds for the checkout,
+# never a guessed one. A fresh clone often has none; --identity-from <dir>
+# takes them from another checkout of the lead's (the one the clone came
+# from), without writing them into the clone's config.
+#
+# Exit 0 done, 1 a git step failed, 2 usage or no identity, 3 refused: the
+# checkout is not as a sandboxed worker can leave it, and lead-commit does
+# not commit it.
+set -euo pipefail
+
+usage() {
+  echo "usage: lead-commit check <checkout> [--identity-from <dir>] <path>...
+       lead-commit commit <checkout> --message-file <file> [--identity-from <dir>] [--push] <path>..." >&2
+  exit 2
+}
+refuse() { echo "lead-commit: refused: $*" >&2; exit 3; }
+fail() { echo "lead-commit: $*" >&2; exit 1; }
+
+[ $# -ge 2 ] || usage
+mode=$1 root=$2
+shift 2
+case $mode in check | commit) ;; *) usage ;; esac
+msg='' push=false from=''
+paths=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --message-file) [ $# -ge 2 ] || usage; msg=$2; shift 2 ;;
+    --push) push=true; shift ;;
+    --identity-from) [ $# -ge 2 ] || usage; from=$2; shift 2 ;;
+    --) shift; paths+=("$@"); break ;;
+    -*) usage ;;
+    *) paths+=("$1"); shift ;;
+  esac
+done
+[ ${#paths[@]} -gt 0 ] || usage
+if [ "$mode" = commit ]; then [ -n "$msg" ] || usage; else [ -z "$msg" ] && [ "$push" = false ] || usage; fi
+
+# The named checkout, and nothing the environment points git at instead.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_EXTERNAL_DIFF GIT_CEILING_DIRECTORIES
+export GIT_LITERAL_PATHSPECS=1 GIT_TERMINAL_PROMPT=0
+[ -d "$root" ] || { echo "lead-commit: $root is not a directory" >&2; usage; }
+root=$(cd "$root" && pwd -P)
+# Every git call: no hooks, wherever they are configured, no fsmonitor, and
+# an identity only from config, never one guessed from the host name.
+ident=()
+g() {
+  git -C "$root" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.useConfigOnly=true \
+    ${ident[@]+"${ident[@]}"} "$@"
+}
+
+top=$(g rev-parse --show-toplevel 2>/dev/null) || refuse "$root is not a git work tree"
+[ "$top" = "$root" ] || refuse "$root is inside the work tree $top; name its top level"
+git_dir=$(cd "$root" && cd "$(g rev-parse --git-dir)" && pwd -P)
+common=$(cd "$root" && cd "$(g rev-parse --git-common-dir)" && pwd -P)
+# A linked worktree's .git is a plain file in the tree, which a worker can
+# rewrite to point at another checkout's repository: it must lead back here.
+if [ "$git_dir" != "$root/.git" ]; then
+  back=$(cat "$git_dir/gitdir" 2>/dev/null || true)
+  case $git_dir in "$common"/worktrees/*) ;; *) back='' ;; esac
+  [ -n "$back" ] && [ "$(cd "$(dirname -- "$back")" 2>/dev/null && pwd -P)" = "$root" ] ||
+    refuse "$root/.git points at $git_dir, not at this worktree's own"
+fi
+head=$(g rev-parse -q --verify "HEAD^{commit}") || refuse "HEAD has no commit"
+
+# Local state a worker can change only by writing .git. Hooks and fsmonitor
+# are switched off above anyway; finding them means the checkout was tampered
+# with, so nothing in it is committed.
+for f in "$common"/hooks/*; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  case $f in *.sample) [ -f "$f" ] && [ ! -L "$f" ] && continue ;; esac
+  refuse "hook ${f##*/} is not a sample"
+done
+# Keys git clone, git worktree add or git lfs install write, the committer's
+# name, and the merge base VS Code records on its own (git never reads it).
+# Every other key, include and includeIf among them, can run a program or send
+# the push elsewhere.
+while IFS= read -r key; do
+  case $key in
+    core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | \
+      core.ignorecase | core.precomposeunicode | core.symlinks | extensions.objectformat | \
+      remote.*.url | remote.*.fetch | branch.*.remote | branch.*.merge | branch.*.vscode-merge-base | \
+      lfs.repositoryformatversion | user.name | user.email) ;;
+    *) refuse "local config key $key (in $common/config)" ;;
+  esac
+done < <(git config --file "$common/config" --name-only --list)
+[ ! -e "$git_dir/config.worktree" ] || refuse "$git_dir/config.worktree exists"
+[ ! -s "$common/info/attributes" ] || refuse "$common/info/attributes is not empty"
+g diff-index --cached --quiet "$head" -- || refuse "the index already holds staged changes"
+
+# Files in the tree that steer git itself. .gitattributes applies as soon as
+# it is in the working tree, staged or not: it can name a filter or diff
+# driver the lead's own config defines (git-lfs among them), and git add or
+# status of any other path runs it. So each must be exactly as in HEAD; this
+# is checked before any git command that reads the working tree. Names match
+# whatever their case, for case-insensitive file systems.
+steering='.gitattributes .gitmodules .lfsconfig'
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+is_steering() { case " $steering " in *" $(lower "${1##*/}") "*) return 0 ;; esac; return 1; }
+while IFS= read -r -d '' f; do
+  rel=${f#"$root"/}
+  [ ! -L "$f" ] && [ -f "$f" ] || refuse "$rel is not a regular file"
+  want=$(g rev-parse -q --verify "$head:$rel" 2>/dev/null) || refuse "$rel is new: lead-commit does not commit this checkout"
+  got=$(g hash-object --no-filters -- "$rel")
+  [ "$got" = "$want" ] || refuse "$rel changed: lead-commit does not commit this checkout"
+done < <(find "$root" -path "$root/.git" -prune -o \( -iname .gitattributes -o -iname .gitmodules -o -iname .lfsconfig \) -print0)
+while IFS= read -r -d '' rel; do
+  is_steering "$rel" || continue
+  [ -e "$root/$rel" ] || [ -L "$root/$rel" ] || refuse "$rel was deleted: lead-commit does not commit this checkout"
+done < <(g ls-tree -r -z --name-only "$head")
+
+# The change set: every changed or untracked file, one by one.
+changed=$'\n'
+while IFS= read -r -d '' entry; do
+  p=${entry:3}
+  case $p in *$'\n'*) refuse "a changed path holds a newline" ;; esac
+  changed="$changed${entry:0:2} $p"$'\n'
+done < <(g status --porcelain=v1 -z --untracked-files=all --no-renames --ignore-submodules=none)
+code_of() { # path -> its two-letter status, or nothing when unchanged
+  printf '%s' "$changed" | P=$1 LC_ALL=C awk 'substr($0, 4) == ENVIRON["P"] { print substr($0, 1, 2); exit }'
+}
+
+# A symlink the lead commits must stay inside the tree and out of any .git;
+# git would store any target, and the next reader follows it.
+link_inside() { # path target
+  local seg out='' dir segs
+  case $2 in /*) return 1 ;; esac
+  dir=$(dirname -- "$1")
+  [ "$dir" = . ] && dir='' || dir="$dir/"
+  IFS=/ read -r -a segs <<<"$dir$2"
+  for seg in "${segs[@]}"; do
+    case $seg in
+      '' | .) ;;
+      ..) [ -n "$out" ] || return 1; case $out in */*) out=${out%/*} ;; *) out='' ;; esac ;;
+      *) out="${out:+$out/}$seg" ;;
+    esac
+  done
+  [ -n "$out" ] || return 1
+  case "/$(lower "$out")/" in */.git/*) return 1 ;; esac
+}
+
+listed=$'\n'
+for p in "${paths[@]}"; do
+  case $p in /* | ../* | */../* | */.. | ..) refuse "$p is not a path inside the checkout" ;; esac
+  [ -L "$root/$p" ] || [ ! -d "$root/$p" ] || refuse "$p is a directory or a nested repository"
+  [ -n "$(code_of "$p")" ] || refuse "$p has no change to commit"
+  [ "$(g ls-tree "$head" -- "$p" | cut -d' ' -f1)" != 160000 ] || refuse "$p is a submodule"
+  if [ -L "$root/$p" ]; then
+    target=$(readlink "$root/$p")
+    link_inside "$p" "$target" || refuse "$p is a symlink out of the tree or into .git ($target)"
+  fi
+  case $listed in *$'\n'"$p"$'\n'*) ;; *) listed="$listed$p"$'\n' ;; esac
+done
+
+if [ "$mode" = commit ]; then
+  [ -f "$msg" ] && [ -s "$msg" ] || refuse "message file $msg is missing or empty"
+  msg_dir=$(cd "$(dirname -- "$msg")" && pwd -P)
+  case "$msg_dir/" in "$root"/*) refuse "the message file is inside the checkout; write it in your own words elsewhere" ;; esac
+fi
+# Who the commit is by: the lead's identity, from the checkout's own config
+# chain or from --identity-from; checked before anything is staged.
+if [ -n "$from" ]; then
+  [ -d "$from" ] || usage
+  name=$(git -C "$from" config --get user.name || true)
+  email=$(git -C "$from" config --get user.email || true)
+  [ -n "$name" ] && [ -n "$email" ] || {
+    echo "lead-commit: $from has no user.name and user.email; name a checkout that has them" >&2; exit 2; }
+  ident=(-c "user.name=$name" -c "user.email=$email")
+fi
+who=$(g var GIT_COMMITTER_IDENT 2>/dev/null | sed 's/ [0-9]* [-+][0-9]*$//') || who=''
+[ -n "$who" ] || {
+  echo "lead-commit: no committer identity for $root (no user.name and user.email in its config chain);" \
+    "add --identity-from <the checkout it was cloned from>" >&2
+  exit 2
+}
+branch=$(g symbolic-ref -q --short HEAD || true)
+[ "$push" = false ] || [ -n "$branch" ] || refuse "HEAD is detached; nothing to push"
+
+echo "checkout  $root"
+echo "head      ${head:0:12} on ${branch:-(detached)}"
+echo "origin    $(g config --get remote.origin.url || echo '(none)')"
+echo "identity  $who"
+printf '%s' "$listed" | while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  code=$(code_of "$p")
+  if [ -L "$root/$p" ]; then
+    echo "commit    $code $p -> $(readlink "$root/$p")"
+  elif [ "$code" = '??' ]; then
+    stat=$(g diff --no-index --numstat --no-ext-diff --no-textconv -- /dev/null "$p" | cut -f1,2 || true)
+    x=''; [ -x "$root/$p" ] && x=' executable'
+    echo "commit    $code $p (+${stat%%$'\t'*} -${stat##*$'\t'}$x)"
+  else
+    stat=$(g diff --numstat --no-ext-diff --no-textconv "$head" -- "$p" | cut -f1,2)
+    echo "commit    $code $p (+${stat%%$'\t'*} -${stat##*$'\t'})"
+  fi
+done
+printf '%s' "$changed" | while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  case $listed in *$'\n'"${line:3}"$'\n'*) ;; *) echo "left out  $line" ;; esac
+done
+[ "$mode" = commit ] || exit 0
+
+files=()
+while IFS= read -r p; do [ -z "$p" ] || files+=("$p"); done <<<"$listed"
+unstage() { g reset -q -- "${files[@]}" || true; }
+g add -- "${files[@]}" || { unstage; fail "git add failed; nothing is staged"; }
+g -c core.editor=false commit -q --no-edit -F "$msg" || { unstage; fail "git commit failed; nothing is staged"; }
+echo "committed $(g rev-parse HEAD)"
+g diff --stat --summary --no-ext-diff --no-textconv "$head" HEAD | sed 's/^/  /'
+if [ "$push" = true ]; then
+  g push -q origin "refs/heads/$branch:refs/heads/$branch" || fail "git push failed; the commit stays local"
+  echo "pushed    $branch to origin"
+fi

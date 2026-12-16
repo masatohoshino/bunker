@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# A stub codex for coord doctor: debug prompt-input prints CXOUT.
+[ "$1 $2" = "debug prompt-input" ] || exit 2
+printf '%s\n' "$CXOUT"

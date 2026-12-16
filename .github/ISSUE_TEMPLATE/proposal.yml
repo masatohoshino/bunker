@@ -1,0 +1,21 @@
+name: Proposal
+description: Something bunker's memory should do, or do differently.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This Issue is public. Leave out anything from your record. VISION.md
+        says what bunker is for.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were doing, and where the memory fell short.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: An idea for it
+      description: Optional.

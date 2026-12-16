@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Offline test double for sleep: bin/coord waits between read-backs through
+# whatever sleep is first on PATH, so tests record the delay instead of paying it.
+#   STUB_SLEEP_REAL=1  pay it too: for a coord that waits while another one runs
+set -euo pipefail
+[ -z "${STUB_DIR:-}" ] || printf 'sleep %s\n' "$*" >>"$STUB_DIR/calls.log"
+[ -z "${STUB_SLEEP_REAL:-}" ] || command -p sleep "$@"

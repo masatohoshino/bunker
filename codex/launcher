@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# bunker's launcher for Codex. codex/setup writes it, with the folder below
+# filled in, into the bunker folder of Codex's home as coord and as
+# lead-digest, the two paths bunker's Codex rules allow. Codex installs
+# each version of the plugin in its own folder inside that folder, so this
+# runs the script of its own name from the newest one, and an update needs
+# no new rules. Codex's sandbox cannot write that folder when Codex's home
+# is a .codex folder at the top of a writable root, nor when no writable
+# root holds it.
+set -euo pipefail
+
+plugins='@PLUGINS@'
+case ${0##*/} in
+  coord) script=skills/bunker-memory/scripts/coord ;;
+  lead-digest) script=skills/bunker/scripts/lead-digest ;;
+  *) printf '%s: run this as coord or lead-digest\n' "$0" >&2 && exit 2 ;;
+esac
+new='' any=''
+for d in "$plugins"/*/; do
+  [ -d "$d" ] && any=1
+  [ -x "$d$script" ] || continue
+  [ -n "$new" ] && [ ! "$d" -nt "$new" ] || new=$d
+done
+# A version without the script is one this launcher predates (an update
+# moved it): a repair writes the launcher again.
+if [ -z "$new" ] && [ -n "$any" ]; then
+  printf '%s: bunker in %s has no %s; this launcher is from an older bunker: type "Repair Bunker memory"\n' "${0##*/}" "$plugins" "$script" >&2
+  exit 2
+elif [ -z "$new" ]; then
+  printf '%s: bunker is not installed in %s; install it in Codex again, then type "Repair Bunker memory"\n' "${0##*/}" "$plugins" >&2
+  exit 2
+fi
+exec "$new$script" "$@"

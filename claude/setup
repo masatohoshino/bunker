@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# claude/setup: bunker's standing permission rules for Claude Code, which the
+# human approves once. It writes the launcher beside this as coord,
+# lead-coord and lead-digest in <config>/bunker/, and adds to the user
+# settings, <config>/settings.json, one rule per launcher:
+#   Bash(<config>/bunker/coord *)
+#   Bash(<config>/bunker/lead-coord *)
+#   Bash(<config>/bunker/lead-digest *)
+# <config> is the configuration folder this copy of bunker is installed in
+# (<config>/plugins/cache/<marketplace>/<name>/<version>), told by its own
+# location. No skill allows this script and no rule it writes matches it, so
+# Claude Code may ask the human before it runs. The launchers run coord
+# inline-only (docs/REFERENCE.md, Claude Code). coord guide claude-code
+# shows the rules and folders before anything is written.
+#   --remove  remove exactly those rules and launchers
+# The settings are read and written by coord's program, run under the name
+# bunker-claude-setup, which no coord command reaches (on Windows, where
+# Git Bash passes no such name, with BUNKER_CLAUDE_SETUP naming this
+# plugin, which the fixed launchers' inline-only mode never lets through).
+set -euo pipefail
+
+mode=add
+case $#:${1:-} in
+  0:) ;;
+  1:--remove) mode=remove ;;
+  *) echo "usage: claude/setup [--remove]" >&2 && exit 2 ;;
+esac
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  MINGW* | MSYS* | CYGWIN*) os=windows ;;
+  *) echo "claude/setup: on this system bunker writes no permission rules in this version; nothing written" >&2 && exit 2 ;;
+esac
+
+# coord's program for this version, as the launcher keeps it: a coord command
+# there downloads it when it is missing.
+version=$(sed -n 's/^VERSION=//p' "$root/skills/bunker-memory/scripts/coord")
+case $(uname -m) in
+  x86_64 | amd64) arch=amd64 ;;
+  arm64 | aarch64) arch=arm64 ;;
+  *) echo "claude/setup: no coord program is built for $(uname -m); nothing written" >&2 && exit 2 ;;
+esac
+if [ -n "${BUNKER_DIR:-}" ]; then
+  dir=$BUNKER_DIR
+elif [ "$os" = linux ]; then
+  dir=${XDG_DATA_HOME:-$HOME/.local/share}/bunker
+elif [ "$os" = windows ]; then
+  [ -n "${LOCALAPPDATA:-}" ] || { echo "claude/setup: LOCALAPPDATA is not set; nothing written" >&2 && exit 2; }
+  dir=$LOCALAPPDATA/bunker
+else
+  dir="$HOME/Library/Application Support/bunker"
+fi
+# As the plugin's coord reads it: C:\x and C:/x in /c/x form.
+case "$os:$dir" in windows:*\\* | windows:[A-Za-z]:*) dir=$(cygpath -u "$dir") ;; esac
+case $dir in
+  /*) ;;
+  *) echo "claude/setup: the bunker folder $dir is not an absolute path (BUNKER_DIR or XDG_DATA_HOME); nothing written" >&2 && exit 2 ;;
+esac
+bin=$dir/bin/coord-$version-$os-$arch
+[ "$os" != windows ] || bin=$bin.exe
+[ -x "$bin" ] || "$root/skills/bunker-memory/scripts/coord" version >/dev/null || {
+  echo "claude/setup: coord $version could not be fetched; nothing written" >&2 && exit 2
+}
+[ "$os" = windows ] || exec -a bunker-claude-setup "$bin" "$mode" "$root"
+root=$(cygpath -m "$root")
+BUNKER_CLAUDE_SETUP=$root exec "$bin" "$mode" "$root"

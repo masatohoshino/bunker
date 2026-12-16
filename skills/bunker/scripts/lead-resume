@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# lead-resume: what Claude Code's SessionStart hook (hooks/session-start) runs
+# after a compaction or a resume. When this session is a lead, it prints what
+# `lead-digest --brief` prints, so the human's turn and what is due come
+# back right after the context was compacted; any other session gets
+# nothing. It never fails the session: every path exits 0.
+set -u
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The hook's input is one JSON object; its transcript_path and session_id are
+# string values, read here without a JSON tool: the pattern skips a quoted key
+# inside another string (its quotes are escaped), and the value's escapes are
+# undone.
+input=$(tr '\n' ' ') || exit 0
+field() {
+  printf '%s\n' "$input" | sed -nE 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' |
+    sed -E 's/\\(.)/\1/g'
+}
+transcript=$(field transcript_path)
+[ -n "$transcript" ] && [ -r "$transcript" ] || exit 0
+# A lead is a session that ran the lead skill, bunker: the Skill tool's own
+# result, the list of invoked skills a compaction writes, or the typed
+# command, which Claude Code records in full even when typed bare. Text that
+# only quotes these has its quotes escaped, so it does not match; the
+# closing quote or tag keeps bunker-memory out.
+LC_ALL=C grep -qF -e '"content":"Launching skill: bunker:bunker"' \
+  -e '"name":"bunker:bunker","path":"plugin:bunker:bunker"' \
+  -e '"content":"<command-name>/bunker:bunker</command-name>' \
+  -e '"content":"<command-message>bunker:bunker</command-message>' "$transcript" || exit 0
+# The lead's own last command that runs lead-digest (a subagent's line
+# carries "isSidechain":true), up to a ; & | or new line, names its record,
+# scope and who it is, if it passed --repo, --missions, --desk, --except,
+# --lead or --actor. A value is a word, bare or in single or double quotes
+# (\" in the transcript's JSON), with '#' as in '#12,#30' inside quotes;
+# nothing is evaluated. A --repo or --missions not given once with such a
+# value stops here: a digest without it reads another record or more
+# Missions. A resume and a compaction keep the session id, which --lead
+# self reads from the hook's input.
+last=$(LC_ALL=C grep -vF '"isSidechain":true' "$transcript" |
+  LC_ALL=C sed -nE 's/.*"command":"([^" ]*lead-digest([ \\]([^"\\]|\\.)*)?)".*/\1/p' | tail -n 1)
+last=${last%%[;|&]*}
+last=${last%%\\n*}
+set -f
+# val NAME prints the value of --NAME, quotes taken off, or fails when
+# --NAME is there but not once with a value read whole.
+val() {
+  local w v prev='' n=0 out=''
+  for w in $last; do
+    case $w in "--$1="*) return 1 ;; esac
+    if [ "$prev" = "--$1" ]; then
+      case $w in
+        \'*\') v=${w#\'}; v=${v%\'} ;;
+        \\\"*\\\") v=${w#\\\"}; v=${v%\\\"} ;;
+        *'#'*) return 1 ;;
+        *) v=$w ;;
+      esac
+      case $v in '' | -* | *[!A-Za-z0-9@:./_,#-]*) return 1 ;; esac
+      n=$((n + 1)) out=$v
+    fi
+    prev=$w
+  done
+  [ "$prev" != "--$1" ] && [ "$n" -le 1 ] || return 1
+  printf '%s' "$out"
+}
+set -- --brief
+for o in repo missions desk except lead actor; do
+  if v=$(val "$o"); then
+    [ -z "$v" ] || set -- "$@" "--$o" "$v"
+  elif [ "$o" = repo ] || [ "$o" = missions ]; then
+    echo "## Bunker lead: what waits, read again after a compaction or resume"
+    echo "The lead's last lead-digest gave --$o a value this hook cannot read; run lead-digest --brief yourself with it."
+    exit 0
+  fi
+done
+sid=$(field session_id)
+[ -z "$sid" ] || export CLAUDE_CODE_SESSION_ID="$sid"
+echo "## Bunker lead: what waits, read again after a compaction or resume"
+echo "From lead-digest $*; the full lead-digest shows the rest."
+# A large record is cut: a host keeps only so much of a hook's output.
+if out=$("$here/lead-digest" "$@" 2>&1); then
+  printf '%s\n' "$out" | head -n 120
+  [ "$(printf '%s\n' "$out" | wc -l)" -le 120 ] || echo "(cut at 120 lines; lead-digest $* shows all)"
+else
+  echo "lead-digest could not read the record; run it yourself:"
+  # The error, without the 🐾 rule lead-digest --brief prints first.
+  printf '%s\n' "$out" | LC_ALL=C grep -v '^In each reply, ' | tail -n 2
+fi
+exit 0

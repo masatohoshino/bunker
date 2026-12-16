@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# bunker's launcher for Claude Code. claude/setup writes it, with the folder
+# below filled in, into the bunker folder of Claude Code's configuration
+# folder as coord, lead-coord and lead-digest, the three paths the
+# permission rules it writes name. Claude Code installs each version of the
+# plugin in its own folder inside that folder, so this runs the script of
+# its own name from the newest version, and an update needs no new rules.
+# It runs coord inline-only (COORD_INLINE_ONLY): reads, and writes whose
+# text is in the command; coord refuses a file, fetch and setup command
+# and names the plugin's own launcher, where Claude Code asks first. coord's
+# program comes from the bunker folder setup checked and wrote below
+# (COORD_FIXED_DIR), whatever BUNKER_DIR says; BUNKER_DIR still names the
+# record.
+set -euo pipefail
+
+# A folder or script whose code this runs is this account's alone: not a
+# link, its own, writable by no other account. A umask of 002 leaves a new
+# folder writable by its group: that passes only where the group is the
+# account's primary group and has no other member (getent; without it, a
+# group-writable one, or with no answer from it, is refused). The plugin's
+# coord tests its binary and that binary's folder the same way.
+g=(-o -perm -020)
+case $(getent group "$(id -g)" 2>/dev/null) in
+  *:*:*: | *:*:*:"$(id -un)") g=(-o -perm -020 ! -group "$(id -g)") ;;
+esac
+ours() {
+  [ ! -L "$1" ] && [ -e "$1" ] && [ -O "$1" ] &&
+    [ -z "$(find "$1" -prune \( -perm -002 "${g[@]}" \))" ]
+}
+
+plugins='@PLUGINS@'
+case ${0##*/} in
+  coord) script=skills/bunker-memory/scripts/coord ;;
+  lead-coord) script=skills/bunker/scripts/lead-coord ;;
+  lead-digest) script=skills/bunker/scripts/lead-digest ;;
+  *) printf '%s: run this as coord, lead-coord or lead-digest\n' "$0" >&2 && exit 2 ;;
+esac
+ours "$plugins" || {
+  printf '%s: %s is a link, or another account can change it; nothing run\n' "${0##*/}" "$plugins" >&2
+  exit 2
+}
+# The newest version by number: a folder's time changes when Claude Code
+# marks a version it replaced (.orphaned_at), which is skipped. A version
+# without claude/launcher predates inline-only mode and is never run.
+new='' newv=''
+for d in "$plugins"/*/; do
+  v=${d%/}
+  v=${v##*/}
+  case $v in '' | *[!0-9.]* | .* | *. | *..*) continue ;; esac
+  [ -x "$d$script" ] && [ -f "${d}claude/launcher" ] && [ ! -e "${d}.orphaned_at" ] && [ ! -L "${d%/}" ] || continue
+  if [ -n "$newv" ]; then
+    a=$v b=$newv later=''
+    while [ -n "$a$b" ]; do
+      x=${a%%.*} y=${b%%.*}
+      [ "${x:-0}" -eq "${y:-0}" ] || { [ "${x:-0}" -gt "${y:-0}" ] && later=1; break; }
+      case $a in *.*) a=${a#*.} ;; *) a='' ;; esac
+      case $b in *.*) b=${b#*.} ;; *) b='' ;; esac
+    done
+    [ -n "$later" ] || continue
+  fi
+  new=$d newv=$v
+done
+if [ -z "$new" ]; then
+  printf '%s: no bunker 0.34.0 or later is installed in %s; install bunker in Claude Code again, or remove these launchers and their rules (claude/setup --remove, or /permissions)\n' "${0##*/}" "$plugins" >&2
+  exit 2
+fi
+# The version, the folders down to the scripts it runs, and those scripts.
+for p in '' skills skills/bunker-memory skills/bunker-memory/scripts skills/bunker-memory/scripts/coord skills/bunker skills/bunker/scripts "$script"; do
+  ours "$new$p" || {
+    printf '%s: %s%s is a link, or another account can change it; nothing run\n' "${0##*/}" "$new" "$p" >&2
+    exit 2
+  }
+done
+export COORD_INLINE_ONLY=1 COORD_FIXED_DIR=@BUNKER@
+exec "$new$script" "$@"

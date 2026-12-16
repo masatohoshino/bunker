@@ -1,0 +1,665 @@
+#!/usr/bin/env bash
+# Offline test double for the gh calls bin/coord makes. It serves and mutates a
+# per-test copy of tests/fixtures in $STUB_DIR; nothing touches the network.
+#   STUB_POST_FAIL=after   append the comment, then fail (outcome uncertain)
+#   STUB_POST_FAIL=before  fail without appending
+#   STUB_COMMENT_MANGLE=1  a comment post succeeds but stores a different body
+#   STUB_RACE=before       another writer posts the same marker and header just before us
+#   STUB_RACE=after        another writer posts the same marker and header just after us
+# A race fires on the first POST only, so a follow-up post is not raced again.
+#   STUB_HIDE="ID ..."     the per-Issue comment list omits these ids (read-after-write lag)
+#   STUB_HIDE_READS=N      the lag ends: only the first N list reads after a post omit them
+#   STUB_LIST_FAIL=1       every comment list read fails once a comment was posted
+#   STUB_COMMENTS_LAG=1    the repository's comment listing omits a posted comment until
+#                          it has been read once after the post (read-after-write lag)
+#   STUB_PATCH_FAIL=1      an Issue edit fails without changing the body
+#   STUB_PATCH_MANGLE=1    an Issue edit succeeds but stores a different body
+#   STUB_LABEL_FAIL=1      adding or removing an Issue label fails without a change
+#   STUB_LABEL_IGNORE=1    adding or removing an Issue label succeeds but changes nothing
+#   STUB_PUBLIC=1          the repository reads back as public (private: false)
+#   STUB_USER=LOGIN        the token's user (default shared-account, the fixtures' author)
+#   STUB_USER_FAIL=1       reading the token's user fails, as with an App installation token
+#   STUB_TOKEN=TOKEN       what gh auth token prints (default one token per STUB_USER, and
+#                          another for STUB_USER_FAIL); it answers offline, as gh does
+#   STUB_NO_TOKEN=1        gh auth token finds no token
+#   STUB_SIGNED_OUT=1      gh is not signed in: no token, and every api call fails as gh does
+#   STUB_CREATE_FAIL=after create the Issue, then fail (outcome uncertain)
+#   STUB_CREATE_FAIL=before fail without creating
+#   STUB_SUB_FAIL=1        adding a sub-issue fails without a change
+#   STUB_OLD_NAME=OWNER/N  an old name of the repository (renamed): GitHub serves every
+#                          request through it, reads and writes, as the repository
+#   STUB_REPO_JSON=JSON    merged into the repository read (has_issues,
+#                          template_repository, ...)
+#   STUB_EMPTY=1           the repository has no commit (no branch, and no release can
+#                          be made) until a file is added
+#   STUB_PUT_FAIL=1        adding a file is refused, as for a token without Contents write
+#   STUB_PUT_MANGLE=1      an added file is stored with other content than was sent
+#   STUB_PUT_CHANGED=PATH  that file changes after it was read and before a PUT reaches it
+#   STUB_LABEL_MANGLE=1    a created label is stored with color ededed
+#   STUB_PUT_LIMIT=BYTES   the contents API refuses a larger file as too large (HTTP 422)
+#   STUB_PUT_DROP=BYTES    the contents API gives no answer for a larger file, and stores nothing
+#   STUB_UPLOAD_MANGLE=1   a release asset is stored with other content than was sent
+#   STUB_UPLOAD_FAIL=1     a release upload is refused (HTTP 403), and stores nothing
+#   STUB_UPLOAD_RACE=1     once, another writer uploads the same asset just before ours,
+#                          so ours is refused (HTTP 422)
+#   STUB_RELEASE_RACE=1    once, another writer creates the release just before ours,
+#                          so ours is refused (HTTP 422)
+#   STUB_BOARD_FAIL=1      a read of Task claims fails with HTTP 502
+#   STUB_BOARD_COMMIT_FAIL=1 a claim's commit fails with HTTP 502
+#   STUB_BOARD_RACE=ID     once, another lead (ID) claims the Task just before our ref
+#                          is created or moved; claims live in $STUB_DIR/board
+#                          (Task number -> commit sha) and board-commits (sha -> message);
+#                          desks' holder records in $STUB_DIR/desks (desk -> sha), and
+#                          Mission check-ins from before 0.25.0 in $STUB_DIR/leads
+#   STUB_CLAIM_DELETE_FAIL=1 removing a Task claim fails with HTTP 502;
+#                          =offline, as gh does when GitHub cannot be reached
+#   STUB_ISSUE_FAIL=N      a direct read of Issue N fails with HTTP 502
+#   STUB_BLOB_FAIL=1       a blob read (git/blobs/SHA) fails with HTTP 502
+#   STUB_MOVE_RACE=1       once, another commit lands on the default branch just before
+#                          a move's ref update, so that update is not a fast forward
+#   STUB_BRANCHES="a b/c"  the repository's branches (default main); a contents
+#                          read with ?ref= finds files only on one of them
+# A file $STUB_DIR/norepo: the repository does not exist until POST user/repos
+# creates it under the token's user with the repository's name; that call's
+# body is kept as created.json, and its private is served.
+#   STUB_NET_FAIL=1        an asset's download fails as gh does on a network error,
+#                          naming the signed URL it was redirected to
+#   STUB_OFFLINE=1         every call fails as gh does when GitHub cannot be reached
+#   STUB_OFFLINE=after-post a comment post lands, then the answer is lost the same way
+#   STUB_OFFLINE=at-post   a comment post fails that way and does not land; other calls answer
+#   STUB_BAD_JSON=1        the Issues listing is not JSON
+#   STUB_PAGE_SIZE=N       an api -i listing is served N rows a page, with a Link header,
+#                          and a release names only its first N assets
+#   STUB_FAIL_PAGE=N       an api -i request for page N fails with HTTP 502
+#   STUB_DURING_POST=CMD   once, while a comment post is on its way (before it lands),
+#                          run CMD: another coord process while this write is in flight
+#   STUB_DURING_WAIT=1     with STUB_DURING_POST, CMD runs in the background (its output
+#                          redirected), and the post lands once CMD waits (a sleep in
+#                          calls.log), or after 10 s
+# With -i (coord's cache sync) the answer starts with a status line and headers,
+# an ETag among them; a request whose If-None-Match equals it is answered 304.
+# Files of the repository live under $STUB_DIR/files; labels in labels.json;
+# the commits that changed them, where a test needs them, in page-commits.json;
+# releases in releases.json, their assets' bytes under $STUB_DIR/assets.
+# An Issue's id is its number + 900000 unless the fixture gives one; its parent
+# is kept as .parent (a number), which only this stub reads. An Issue with an
+# updated_at is listed with since as GitHub lists it (updated_at at or after
+# since), and a comment, label or edit through this stub moves it; one without
+# is listed always and never moves (an edit of issues.json moves nothing).
+# state= filters the listing as on GitHub (open when not given).
+set -euo pipefail
+# STUB_JQ_DIR holds the jq this stub uses, for a test whose PATH has none.
+[ -z "${STUB_JQ_DIR:-}" ] || PATH="$STUB_JQ_DIR:$PATH"
+d=${STUB_DIR:?STUB_DIR is not set}
+[ -n "${STUB_INNER:-}" ] || printf '%s\n' "$*" >>"$d/calls.log"
+if [ "${1:-} ${2:-}" = 'auth token' ]; then
+  [ -z "${STUB_NO_TOKEN:-}${STUB_SIGNED_OUT:-}" ] || { echo "no oauth token found for github.com" >&2; exit 1; }
+  if [ -n "${STUB_TOKEN:-}" ]; then echo "$STUB_TOKEN"
+  elif [ -n "${STUB_USER_FAIL:-}" ]; then echo ghs_stub-app-token
+  else echo "gho_stub-token-of-${STUB_USER:-shared-account}"; fi
+  exit 0
+fi
+repo=$(cat "$d/repo")
+offline() { echo "error connecting to api.github.com" >&2; echo "check your internet connection or https://githubstatus.com" >&2; exit 1; }
+[ "${STUB_OFFLINE:-}" != 1 ] || offline
+db="$d/comments.json"
+
+notfound() { echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+# reffile claims/N or desks/D: the file that holds that ref's commit sha.
+reffile() { case "$1" in claims/*) echo "$d/board/${1#claims/}" ;; *) echo "$d/desks/${1#desks/}" ;; esac; }
+
+[ "${1:-}" = api ] || { echo "stub gh: unsupported command $*" >&2; exit 64; }
+shift
+if [ -n "${STUB_SIGNED_OUT:-}" ]; then
+  printf 'To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.\n' >&2
+  exit 4
+fi
+
+method=GET input='' path='' accept='' include='' inm=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -i) include=1; shift ;;
+    --method) method=$2; shift 2 ;;
+    --input) input=$2; shift 2 ;;
+    -H)
+      case "$2" in
+        [Aa]ccept:*) accept=${2#*:}; accept=${accept# } ;;
+        [Ii]f-[Nn]one-[Mm]atch:*) inm=${2#*:}; inm=${inm# } ;;
+        [Cc]ontent-[Tt]ype:*) ;;
+        *) echo "stub gh: unsupported header $2" >&2; exit 64 ;;
+      esac
+      shift 2 ;;
+    --paginate) shift ;;
+    -*) echo "stub gh: unsupported flag $1" >&2; exit 64 ;;
+    *) path=$1; shift ;;
+  esac
+done
+query=''
+case "$path" in *\?*) query=${path#*\?} ;; esac
+path=${path%%\?*}
+
+# api -i: the same request answered with a status line and headers; a listing
+# is paged when STUB_PAGE_SIZE is set.
+if [ -n "$include" ]; then
+  [ "$method" = GET ] || { echo "stub gh: -i is for GET" >&2; exit 64; }
+  trap 'rm -f "$d/inner.$$".*' EXIT
+  page=$(printf '%s\n' "$query" | tr '&' '\n' | sed -n 's/^page=//p')
+  q=$(printf '%s\n' "$query" | tr '&' '\n' | grep -v '^page=' | paste -sd '&' -)
+  if [ -n "${STUB_FAIL_PAGE:-}" ] && [ "$page" = "$STUB_FAIL_PAGE" ]; then
+    printf 'HTTP/2.0 502 Bad Gateway\r\n\r\n'; echo "gh: HTTP 502" >&2; exit 1
+  fi
+  set +e
+  STUB_INNER=1 STUB_SYNC=1 "$0" api "$path${q:+?$q}" >"$d/inner.$$.out" 2>"$d/inner.$$.err"
+  irc=$?
+  set -e
+  if [ "$irc" != 0 ]; then
+    code=$(sed -n 's/.*HTTP \([0-9][0-9][0-9]\).*/\1/p' "$d/inner.$$.err" | head -n 1)
+    [ -z "$code" ] || printf 'HTTP/2.0 %s\r\n\r\n' "$code"
+    cat "$d/inner.$$.out"; cat "$d/inner.$$.err" >&2; exit "$irc"
+  fi
+  link=''
+  if [ -n "${STUB_PAGE_SIZE:-}" ] && jq -e 'type == "array"' "$d/inner.$$.out" >/dev/null 2>&1; then
+    p=${page:-1}
+    total=$(jq length "$d/inner.$$.out")
+    jq --argjson p "$p" --argjson z "$STUB_PAGE_SIZE" '.[($p - 1) * $z : $p * $z]' "$d/inner.$$.out" >"$d/inner.$$.page"
+    mv "$d/inner.$$.page" "$d/inner.$$.out"
+    [ $((p * STUB_PAGE_SIZE)) -ge "$total" ] ||
+      link="<https://api.github.com/$path?${q:+$q&}page=$((p + 1))>; rel=\"next\""
+  fi
+  etag="W/\"$(cksum <"$d/inner.$$.out" | cut -d' ' -f1)\""
+  if [ -n "$inm" ] && [ "$inm" = "$etag" ] && [ -z "$page" ]; then
+    printf 'HTTP/2.0 304 Not Modified\r\nEtag: %s\r\n\r\n' "$etag"; echo "gh: HTTP 304" >&2; exit 1
+  fi
+  printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nEtag: %s\r\n' "$etag"
+  [ -z "$link" ] || printf 'Link: %s\r\n' "$link"
+  printf '\r\n'
+  cat "$d/inner.$$.out"; exit 0
+fi
+
+sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+blob() { { printf 'blob %s\0' "$(wc -c <"$1" | tr -d ' ')"; cat "$1"; } |
+  if command -v sha1sum >/dev/null; then sha1sum; else shasum -a 1; fi | cut -d' ' -f1; }
+rels="$d/releases.json"
+[ -e "$rels" ] || echo '[]' >"$rels"
+head_commit() { if [ -f "$d/head" ]; then cat "$d/head"; else printf c0; fi; }
+
+# A full URL: a release upload.
+case "$path" in
+  https://uploads.github.com/repos/*/releases/*/assets)
+    [ "$method" = POST ] && [ -n "$input" ] || { echo "stub gh: an upload is a POST with --input" >&2; exit 64; }
+    # gh sends --input - chunked, with no Content-Length, and the uploads host
+    # refuses that; gh sends a length only for a file.
+    [ "$input" != - ] || { cat >/dev/null; echo "gh: Bad Content-Length (HTTP 400)" >&2; exit 1; }
+    [ -f "$input" ] || { echo "stub gh: no file $input to upload" >&2; exit 64; }
+    printf '%s\n' "$input" >>"$d/upload-inputs"
+    [ -z "${STUB_UPLOAD_FAIL:-}" ] || { echo '{"message":"Resource not accessible by integration"}'; echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+    rid=${path%/assets}; rid=${rid##*/}
+    name=$(printf '%s\n' "$query" | tr '&' '\n' | sed -n 's/^name=//p')
+    [ "${path#https://uploads.github.com/repos/}" = "$(cat "$d/repo")/releases/$rid/assets" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    jq -e --argjson r "$rid" --arg n "$name" 'any(.[]; .id == $r and any(.assets[]; .name == $n))' "$rels" >/dev/null &&
+      { echo '{"message":"Validation Failed"}'; echo "gh: Validation Failed (HTTP 422)" >&2; exit 1; }
+    aid=$(jq '[.[].assets[].id] | (max // 8000) + 1' "$rels")
+    mkdir -p "$d/assets"
+    cat "$input" >"$d/assets/$aid"
+    [ -z "${STUB_UPLOAD_MANGLE:-}" ] || printf 'mangled\n' >>"$d/assets/$aid"
+    jq --argjson r "$rid" --argjson a "$aid" --arg n "$name" --arg repo "$(cat "$d/repo")" \
+      --argjson z "$(wc -c <"$d/assets/$aid" | tr -d ' ')" --arg s "sha256:$(sha256 <"$d/assets/$aid")" \
+      'map(if .id == $r then .assets += [{id: $a, name: $n, size: $z, digest: $s, state: "uploaded",
+         browser_download_url: "https://github.com/\($repo)/releases/download/\(.tag_name)/\($n)"}] else . end)' \
+      "$rels" >"$rels.new"
+    mv "$rels.new" "$rels"
+    if [ -n "${STUB_UPLOAD_RACE:-}" ] && [ ! -e "$d/upload-raced" ]; then
+      : >"$d/upload-raced"
+      echo '{"message":"Validation Failed"}'; echo "gh: Validation Failed (HTTP 422)" >&2; exit 1
+    fi
+    jq --argjson a "$aid" '.[].assets[] | select(.id == $a)' "$rels"; exit 0 ;;
+  https://*) echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
+old=${STUB_OLD_NAME:-}
+if [ -n "$old" ]; then
+  case "$path" in "repos/$old" | "repos/$old/"*) path="repos/$repo${path#"repos/$old"}" ;; esac
+fi
+since=$(printf '%s\n' "$query" | tr '&' '\n' | sed -n 's/^since=//p')
+lstate=$(printf '%s\n' "$query" | tr '&' '\n' | sed -n 's/^state=//p')
+case "$method $path" in
+  "GET user")
+    [ -z "${STUB_USER_FAIL:-}" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+    jq -n --arg l "${STUB_USER:-shared-account}" '{login: $l}'; exit 0 ;;
+  "POST user/repos")
+    [ -f "$d/norepo" ] || { echo '{"message":"Repository creation failed."}'; echo "gh: name already exists on this account (HTTP 422)" >&2; exit 1; }
+    cat >"$d/created.json"
+    [ "$(jq -r .name "$d/created.json")" = "${repo#*/}" ] && [ "${STUB_USER:-shared-account}" = "${repo%%/*}" ] ||
+      { echo "stub gh: POST user/repos for another name than $repo" >&2; exit 64; }
+    rm "$d/norepo"
+    method=GET path="repos/$repo" ;;
+esac
+case "$path" in "repos/$repo" | "repos/$repo/"*) [ ! -f "$d/norepo" ] || notfound ;; esac
+case "$method $path" in
+  "GET repos/$repo")
+    x=${STUB_REPO_JSON:-'{}'}
+    [ ! -f "$d/created.json" ] || x=$(jq -c --argjson x "$x" '{private} + $x' "$d/created.json")
+    o=$(jq '[.[] | select(.state != "closed")] | length' "$d/issues.json" 2>/dev/null || echo 0)
+    jq -n --arg r "$repo" --argjson p "$([ -n "${STUB_PUBLIC:-}" ] && echo false || echo true)" --argjson x "$x" --argjson o "$o" \
+      '{full_name: $r, private: $p, has_issues: true, template_repository: null,
+        default_branch: "main", open_issues_count: $o} + $x'; exit 0 ;;
+esac
+case "$path" in "repos/$repo/"*) ;; *) notfound ;; esac
+rest=${path#"repos/$repo/"}
+
+append() { # issue body-json
+  local next
+  next=$(jq '(map(.id) | max // 0) + 1' "$db")
+  jq --argjson id "$next" --argjson n "$1" --arg repo "$repo" --argjson b "$2" \
+    '. + [{id: $id, issue_url: "https://api.github.com/repos/\($repo)/issues/\($n)",
+           user: {login: "shared-account"}, created_at: (now | todate), updated_at: (now | todate),
+           body: $b.body}]' "$db" >"$db.new"
+  mv "$db.new" "$db"
+  touch_issue "$1"
+  jq --argjson id "$next" '.[] | select(.id == $id)' "$db"
+}
+
+touch_issue() { # issue: GitHub moves updated_at when the Issue changes
+  jq --argjson n "$1" 'map(if .number == $n and .updated_at != null then .updated_at = (now | todate) else . end)' \
+    "$d/issues.json" >"$d/issues.new"
+  mv "$d/issues.new" "$d/issues.json"
+}
+
+# The labels an Issue carries, as objects; adding a name the repository does not
+# have creates nothing here (GitHub would create it with a default colour).
+labels_of() { jq --argjson n "$1" '.[] | select(.number == $n) | .labels // []' "$d/issues.json"; }
+set_labels() { # issue jq-filter-over-names
+  jq --argjson n "$1" "map(if .number == \$n then .labels = ([(.labels // [])[].name] | $2 | map({name: .})) else . end)" \
+    "$d/issues.json" >"$d/issues.new"
+  mv "$d/issues.new" "$d/issues.json"
+  touch_issue "$1"
+}
+
+case "$method $rest" in
+  "GET issues")
+    [ -z "${STUB_BAD_JSON:-}" ] || { echo '[{"number": 101,'; exit 0; }
+    jq --arg s "$since" --arg st "${lstate:-open}" \
+      'map(select(($s == "" or (.updated_at // "9") >= $s) and ($st == "all" or .state == $st)))' "$d/issues.json" ;;
+  "GET git/ref/heads/"*)
+    # The default branch's head: the commit in $STUB_DIR/head (c0 at first).
+    if [ -n "${STUB_EMPTY:-}" ] && [ ! -d "$d/files" ]; then
+      echo '{"message":"Git Repository is empty."}'; echo "gh: Git Repository is empty. (HTTP 409)" >&2; exit 1
+    fi
+    [ "${rest#git/ref/heads/}" = main ] || notfound
+    jq -n --arg r "refs/${rest#git/ref/}" --arg s "$(head_commit)" '{ref: $r, object: {sha: $s, type: "commit"}}' ;;
+  "GET git/trees/HEAD")
+    if [ ! -d "$d/files" ]; then
+      [ -z "${STUB_EMPTY:-}" ] || { echo '{"message":"Git Repository is empty."}'; echo "gh: Git Repository is empty. (HTTP 409)" >&2; exit 1; }
+      echo '{"sha": "0", "tree": [], "truncated": false}'; exit 0
+    fi
+    (cd "$d/files" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
+      printf '%s\t%s\n' "$f" "$(blob "$d/files/$f")"
+    done | jq -R -s '{sha: "0", truncated: false,
+      tree: (split("\n") | map(select(. != "") | split("\t") | {path: .[0], type: "blob", sha: .[1]}))}' ;;
+  "GET git/trees/"*)
+    # The tree of the head commit, by its sha, with each file's mode.
+    [ "${rest#git/trees/}" = "$(head_commit)" ] || notfound
+    { [ ! -d "$d/files" ] || (cd "$d/files" && find . -type f | sed 's|^\./||' | sort); } | while IFS= read -r f; do
+      printf '%s\t%s\n' "$f" "$(blob "$d/files/$f")"
+    done | jq -R -s --arg t "tree-$(head_commit)" '{sha: $t, truncated: false,
+      tree: (split("\n") | map(select(. != "") | split("\t") | {path: .[0], mode: "100644", type: "blob", sha: .[1]}))}' ;;
+  "POST git/trees")
+    # A new tree on the head's: a copy of the files in stage-N, with each
+    # entry's path removed (sha null), set to the file of that blob (sha) or
+    # written (content).
+    body=$(cat)
+    [ "$(printf '%s' "$body" | jq -r .base_tree)" = "tree-$(head_commit)" ] ||
+      { echo "stub gh: a tree is built on the head's tree" >&2; exit 64; }
+    n=$(find "$d" -maxdepth 1 -name 'stage-*' | wc -l | tr -d ' ')
+    st="$d/stage-$n"
+    if [ -d "$d/files" ]; then cp -R "$d/files" "$st"; else mkdir -p "$st"; fi
+    printf '%s' "$body" | jq -c '.tree[]' | while IFS= read -r e; do
+      p=$(printf '%s' "$e" | jq -r .path)
+      if printf '%s' "$e" | jq -e 'has("content")' >/dev/null; then
+        mkdir -p "$(dirname "$st/$p")"; printf '%s' "$e" | jq -j .content >"$st/$p"
+      elif printf '%s' "$e" | jq -e '.sha == null' >/dev/null; then
+        rm -f "$st/$p"
+      else
+        b=$(printf '%s' "$e" | jq -r .sha)
+        f=$(cd "$d/files" && find . -type f | sed 's|^\./||' | while IFS= read -r f; do
+          [ "$(blob "$f")" != "$b" ] || { echo "$f"; break; }; done)
+        [ -n "$f" ] || { echo "stub gh: no blob $b" >&2; exit 64; }
+        mkdir -p "$(dirname "$st/$p")"; cp "$d/files/$f" "$st/$p"
+      fi
+    done
+    find "$st" -mindepth 1 -type d -empty -delete
+    jq -n --arg s "stage-$n" '{sha: $s}' ;;
+  "PATCH git/refs/heads/"*)
+    # Without force, the branch moves only to a commit whose parent is its head.
+    body=$(cat)
+    [ "${rest#git/refs/heads/}" = main ] || notfound
+    [ "$(printf '%s' "$body" | jq -r '.force')" = false ] || { echo "stub gh: a branch moves only with force false" >&2; exit 64; }
+    if [ -n "${STUB_MOVE_RACE:-}" ] && [ ! -f "$d/move-raced" ]; then
+      touch "$d/move-raced"; printf 'raced' >"$d/head"
+    fi
+    sha=$(printf '%s' "$body" | jq -r .sha)
+    [ -f "$d/head-commits/$sha" ] && [ "$(sed -n 1p "$d/head-commits/$sha")" = "$(head_commit)" ] ||
+      { echo '{"message":"Update is not a fast forward"}'; echo "gh: Update is not a fast forward (HTTP 422)" >&2; exit 1; }
+    rm -rf "$d/files"; cp -R "$d/$(sed -n 2p "$d/head-commits/$sha")" "$d/files"
+    printf '%s' "$sha" >"$d/head"
+    jq -n --arg r "refs/${rest#git/}" --arg s "$sha" '{ref: $r, object: {sha: $s, type: "commit"}}' ;;
+  "GET commits")
+    # The commits to one file since a time, newest first, from page-commits.json
+    # (each with its files, which only a single commit's read shows).
+    cpath=$(printf '%s\n' "$query" | tr '&' '\n' | sed -n 's/^path=//p')
+    [ -f "$d/page-commits.json" ] || { echo '[]'; exit 0; }
+    jq --arg p "$cpath" --arg s "$since" \
+      'map(select(any(.files[]; .filename == $p) and ($s == "" or .commit.author.date >= $s)) | del(.files))' "$d/page-commits.json" ;;
+  "GET commits/"*)
+    [ -f "$d/page-commits.json" ] || notfound
+    jq -e --arg s "${rest#commits/}" '.[] | select(.sha == $s)' "$d/page-commits.json" || notfound ;;
+  "GET git/blobs/"*)
+    [ -z "${STUB_BLOB_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    case "$accept" in application/vnd.github.raw+json) ;; *) echo "stub gh: a blob's bytes need Accept: application/vnd.github.raw+json" >&2; exit 64 ;; esac
+    [ -d "$d/files" ] || notfound
+    f=$(cd "$d/files" && find . -type f | sed 's|^\./||' | while IFS= read -r f; do
+      [ "$(blob "$f")" != "${rest#git/blobs/}" ] || { echo "$f"; break; }; done)
+    [ -n "$f" ] || notfound
+    cat "$d/files/$f" ;;
+  "POST issues")
+    [ "$input" = - ] || { echo "stub gh: POST expects --input -" >&2; exit 64; }
+    body=$(cat)
+    [ "${STUB_CREATE_FAIL:-}" != before ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    n=$(jq '(map(.number) | max // 0) + 1' "$d/issues.json")
+    jq --argjson n "$n" --argjson b "$body" --arg repo "$repo" \
+      '. + [{number: $n, id: (900000 + $n), html_url: "https://github.com/\($repo)/issues/\($n)", state: "open",
+             comments: 0, title: $b.title, body: $b.body, labels: [($b.labels // [])[] | {name: .}]}]' \
+      "$d/issues.json" >"$d/issues.new"
+    mv "$d/issues.new" "$d/issues.json"
+    jq --argjson n "$n" '.[] | select(.number == $n)' "$d/issues.json"
+    [ "${STUB_CREATE_FAIL:-}" != after ] || { echo "gh: HTTP 502" >&2; exit 1; } ;;
+  "GET issues/"*/sub_issues)
+    n=${rest#issues/}; n=${n%/sub_issues}
+    jq --argjson n "$n" 'map(select(.parent == $n))' "$d/issues.json" ;;
+  "POST issues/"*/sub_issues)
+    n=${rest#issues/}; n=${n%/sub_issues}
+    sid=$(jq .sub_issue_id)
+    # STUB_SUB_FAIL fails every link, one sub_issue_id, or (after) each
+    # link once it has landed.
+    case ${STUB_SUB_FAIL:-} in ''|after) ;; 1|"$sid") echo "gh: HTTP 502" >&2; exit 1 ;; esac
+    # GitHub refuses a sub-issue that already has a parent (HTTP 422).
+    jq -e --argjson s "$sid" 'any(.[]; (.id // (900000 + .number)) == $s and .parent == null)' "$d/issues.json" >/dev/null ||
+      { echo "gh: Validation Failed (HTTP 422)" >&2; exit 1; }
+    # It keeps at most 100 under one Issue, closed ones included.
+    jq -e --argjson n "$n" '. as $all | .[] | select(.number == $n)
+      | (.sub_issues_summary.total // ([$all[] | select(.parent == $n)] | length)) < 100' "$d/issues.json" >/dev/null ||
+      { echo "gh: Validation Failed (HTTP 422)" >&2; exit 1; }
+    jq --argjson n "$n" --argjson s "$sid" 'map(if (.id // (900000 + .number)) == $s then .parent = $n else . end)' \
+      "$d/issues.json" >"$d/issues.new"
+    mv "$d/issues.new" "$d/issues.json"
+    [ "${STUB_SUB_FAIL:-}" != after ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    jq --argjson n "$n" '.[] | select(.number == $n)' "$d/issues.json" ;;
+  "GET labels") cat "$d/labels.json" ;;
+  "GET labels/"*)
+    enc=${rest#labels/}
+    jq -e --arg l "$(printf '%b' "${enc//%/\\x}")" '.[] | select(.name == $l)' "$d/labels.json" || notfound ;;
+  "POST labels")
+    [ "$input" = - ] || { echo "stub gh: POST expects --input -" >&2; exit 64; }
+    body=$(cat)
+    # GitHub matches label names without regard to case.
+    if jq -e --argjson b "$body" 'any(.[]; (.name | ascii_downcase) == ($b.name | ascii_downcase))' "$d/labels.json" >/dev/null; then
+      echo '{"message":"Validation Failed"}'; echo "gh: Validation Failed (HTTP 422)" >&2; exit 1
+    fi
+    jq --argjson b "$body" --arg m "${STUB_LABEL_MANGLE:-}" \
+      '. + [{id: (length + 7000), name: $b.name, color: (if $m != "" then "ededed" else $b.color end), description: ($b.description // "")}]' \
+      "$d/labels.json" >"$d/labels.new"
+    mv "$d/labels.new" "$d/labels.json"
+    jq --argjson b "$body" '.[] | select(.name == $b.name)' "$d/labels.json" ;;
+  "GET branches")
+    if [ -n "${STUB_EMPTY:-}" ] && [ ! -d "$d/files" ]; then echo '[]'; else
+      jq -n --arg s "$(find "$d/files" -type f 2>/dev/null | sort | xargs cat 2>/dev/null | cksum | cut -d' ' -f1)" '[{name: "main", commit: {sha: $s}}]'
+    fi ;;
+  "GET git/matching-refs/bunker/" | "GET git/matching-refs/bunker/claims/" | "GET git/matching-refs/bunker/leads/")
+    [ -z "${STUB_BOARD_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    if [ -n "${STUB_EMPTY:-}" ] && [ ! -d "$d/files" ]; then
+      echo '{"message":"Git Repository is empty."}'; echo "gh: Git Repository is empty. (HTTP 409)" >&2; exit 1
+    fi
+    k=${rest#git/matching-refs/bunker/}; k=${k%/}
+    for p in claims:board desks:desks leads:leads; do # bunker/ lists all three
+      [ -z "$k" ] || [ "$k" = "${p%%:*}" ] || continue
+      for f in "$d/${p#*:}"/*; do if [ -f "$f" ]; then printf '%s\t%s\n' "${p%%:*}/${f##*/}" "$(cat "$f")"; fi; done
+    done | jq -R -s 'split("\n") | map(select(. != "") | split("\t") |
+        {ref: ("refs/bunker/" + .[0]), object: {sha: .[1], type: "commit"}})' ;;
+  "GET git/ref/bunker/claims/"* | "GET git/ref/bunker/desks/"*)
+    [ -z "${STUB_BOARD_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    f=$(reffile "${rest#git/ref/bunker/}")
+    [ -f "$f" ] || notfound
+    jq -n --arg r "refs/${rest#git/ref/}" --arg s "$(cat "$f")" '{ref: $r, object: {sha: $s, type: "commit"}}' ;;
+  "POST git/commits")
+    [ -z "${STUB_BOARD_COMMIT_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    if [ -n "${STUB_EMPTY:-}" ] && [ ! -d "$d/files" ]; then
+      echo '{"message":"Git Repository is empty."}'; echo "gh: Git Repository is empty. (HTTP 409)" >&2; exit 1
+    fi
+    body=$(cat)
+    case "$(printf '%s' "$body" | jq -r '.tree')" in stage-*)
+      # A commit on a tree POST git/trees made: head-commits/SHA holds its
+      # parent, its tree and its message.
+      mkdir -p "$d/head-commits"
+      sha=c$(($(find "$d/head-commits" -type f | wc -l | tr -d ' ') + 1))
+      printf '%s' "$body" | jq -r '.parents[0], .tree, .message' >"$d/head-commits/$sha"
+      jq -n --arg s "$sha" '{sha: $s}'; exit 0 ;;
+    esac
+    [ "$(printf '%s' "$body" | jq -r '.tree')" = 4b825dc642cb6eb9a060e54bf8d69288fbee4904 ] &&
+      [ "$(printf '%s' "$body" | jq -r '.parents // [] | length')" -le 1 ] ||
+      { echo "stub gh: a claim is a commit on the empty tree with at most one parent" >&2; exit 64; }
+    mkdir -p "$d/board-commits" "$d/board-parents"
+    sha=$(printf '%s' "$body" | cksum | cut -d' ' -f1)$(find "$d/board-commits" -type f | wc -l | tr -d ' ')
+    printf '%s' "$body" | jq -r .message >"$d/board-commits/$sha"
+    printf '%s' "$body" | jq -r '.parents // [] | .[0] // ""' | tr -d '\n' >"$d/board-parents/$sha"
+    jq -n --arg s "$sha" --rawfile m "$d/board-commits/$sha" '{sha: $s, message: $m}' ;;
+  "GET git/commits/"*)
+    f="$d/board-commits/${rest#git/commits/}"
+    [ -f "$f" ] || notfound
+    jq -n --arg s "${rest#git/commits/}" --rawfile m "$f" '{sha: $s, message: $m}' ;;
+  "POST git/refs")
+    body=$(cat)
+    ref=$(printf '%s' "$body" | jq -r .ref)
+    case "$ref" in refs/bunker/claims/[1-9]* | refs/bunker/desks/[a-z0-9]*) ;; *) echo "stub gh: unsupported ref $ref" >&2; exit 64 ;; esac
+    f=$(reffile "${ref#refs/bunker/}")
+    mkdir -p "${f%/*}"
+    # STUB_BOARD_RACE=ID: another lead's claim lands just before ours, once.
+    if [ -n "${STUB_BOARD_RACE:-}" ] && [ ! -f "$d/board-raced" ]; then
+      touch "$d/board-raced"
+      mkdir -p "$d/board-commits"
+      printf 'Task claim: #%s\n\nLead: %s\nSince: 2026-11-22T09:00:00Z\n' "${f##*/}" "$STUB_BOARD_RACE" >"$d/board-commits/raced"
+      printf 'raced' >"$f"
+    fi
+    [ ! -f "$f" ] || { echo '{"message":"Reference already exists"}'; echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
+    printf '%s' "$body" | jq -r .sha | tr -d '\n' >"$f"
+    jq -n --arg r "$ref" --arg s "$(cat "$f")" '{ref: $r, object: {sha: $s, type: "commit"}}' ;;
+  "PATCH git/refs/bunker/claims/"* | "PATCH git/refs/bunker/desks/"*)
+    # Without force, GitHub moves a ref only forward: to a commit whose
+    # parent is the commit the ref is at.
+    body=$(cat)
+    [ "$(printf '%s' "$body" | jq -r '.force')" = false ] || { echo "stub gh: a claim ref moves only with force false" >&2; exit 64; }
+    f=$(reffile "${rest#git/refs/bunker/}")
+    # STUB_BOARD_RACE=ID: another session of the same directory takes the
+    # entry over just before ours, once.
+    if [ -n "${STUB_BOARD_RACE:-}" ] && [ ! -f "$d/board-raced" ] && [ -f "$f" ]; then
+      touch "$d/board-raced"
+      { printf 'Task claim: #%s\n\nLead: %s\nSince: 2026-11-22T09:00:00Z\nHost: claude\n' "${f##*/}" "$STUB_BOARD_RACE"
+        grep '^Scope: ' "$d/board-commits/$(cat "$f")" || true; } >"$d/board-commits/raced"
+      printf 'raced' >"$f"
+    fi
+    sha=$(printf '%s' "$body" | jq -r .sha)
+    [ -f "$f" ] || { echo '{"message":"Reference does not exist"}'; echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1; }
+    [ "$(cat "$d/board-parents/$sha" 2>/dev/null)" = "$(cat "$f")" ] ||
+      { echo '{"message":"Update is not a fast forward"}'; echo "gh: Update is not a fast forward (HTTP 422)" >&2; exit 1; }
+    printf '%s' "$sha" >"$f"
+    jq -n --arg r "refs/${rest#git/}" --arg s "$sha" '{ref: $r, object: {sha: $s, type: "commit"}}' ;;
+  "DELETE git/refs/bunker/claims/"* | "DELETE git/refs/bunker/desks/"*)
+    [ "${STUB_CLAIM_DELETE_FAIL:-}" != offline ] || offline
+    [ -z "${STUB_CLAIM_DELETE_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    f=$(reffile "${rest#git/refs/bunker/}")
+    [ -f "$f" ] || { echo '{"message":"Reference does not exist"}'; echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1; }
+    rm "$f" ;;
+  "DELETE git/refs/bunker/leads/"*)
+    f="$d/leads/${rest#git/refs/bunker/leads/}"
+    [ -f "$f" ] || { echo '{"message":"Reference does not exist"}'; echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1; }
+    rm "$f" ;;
+  "GET git/matching-refs/heads/"*)
+    for b in ${STUB_BRANCHES:-main}; do printf '%s\n' "$b"; done |
+      jq -R --arg p "${rest#git/matching-refs/heads/}" 'select(startswith($p)) | {ref: ("refs/heads/" + .)}' | jq -s . ;;
+  "GET contents/"*)
+    f="$d/files/${rest#contents/}"
+    [ -f "$f" ] || notfound
+    case "&$query" in *"&ref="*)
+      ref=${query#*ref=}; ref=${ref%%&*}; ref=${ref//%2F//}
+      case " ${STUB_BRANCHES:-main} " in *" $ref "*) ;; *) notfound ;; esac ;;
+    esac
+    case "$accept" in application/vnd.github.raw | application/vnd.github.raw+json) cat "$f"; exit 0 ;; esac
+    jq -n --rawfile c "$f" --arg p "${rest#contents/}" --arg s "$(blob "$f")" --argjson z "$(wc -c <"$f" | tr -d ' ')" \
+      '{type: "file", path: $p, sha: $s, size: $z, content: ($c | @base64)}' ;;
+  "PUT contents/"*)
+    [ "$input" = - ] || { echo "stub gh: PUT expects --input -" >&2; exit 64; }
+    f="$d/files/${rest#contents/}"
+    cat >"$d/put.body"
+    [ "${STUB_PUT_CHANGED:-}" != "${rest#contents/}" ] || printf 'changed by another writer\n' >>"$f"
+    if [ -n "${STUB_PUT_FAIL:-}" ]; then
+      echo '{"message":"Resource not accessible by personal access token"}'
+      echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1
+    fi
+    # Without a sha GitHub only creates: an existing file is refused. With
+    # one it replaces the file only when the sha is the file's current blob.
+    s=$(jq -r '.sha // empty' "$d/put.body")
+    if [ -e "$f" ] && [ -z "$s" ]; then echo '{"message":"sha wasn'"'"'t supplied"}'; echo "gh: Invalid request (HTTP 422)" >&2; exit 1; fi
+    if [ -e "$f" ] && [ "$s" != "$(blob "$f")" ]; then echo '{"message":"does not match"}'; echo "gh: does not match (HTTP 409)" >&2; exit 1; fi
+    # Bytes, not a jq string: @base64d would rewrite bytes that are not UTF-8.
+    jq -r '.content' "$d/put.body" | base64 -d >"$d/put.file"
+    z=$(wc -c <"$d/put.file" | tr -d ' ')
+    if [ -n "${STUB_PUT_LIMIT:-}" ] && [ "$z" -gt "$STUB_PUT_LIMIT" ]; then
+      echo '{"message":"Sorry, the file is too large to be processed."}'
+      echo "gh: Sorry, the file is too large to be processed. (HTTP 422)" >&2; exit 1
+    fi
+    if [ -n "${STUB_PUT_DROP:-}" ] && [ "$z" -gt "$STUB_PUT_DROP" ]; then
+      echo "unexpected end of JSON input" >&2; exit 1
+    fi
+    mkdir -p "$(dirname "$f")"
+    mv "$d/put.file" "$f"
+    [ -z "${STUB_PUT_MANGLE:-}" ] || printf 'mangled\n' >>"$f"
+    jq -n --arg p "${rest#contents/}" --arg s "$(blob "$f")" '{content: {path: $p, sha: $s}, commit: {message: "stub"}}' ;;
+  "GET releases/tags/"*)
+    # With STUB_PAGE_SIZE, a release's answer names only its first N assets,
+    # so a reader that relies on it, not on the paged list, misses the rest.
+    jq -e --arg t "${rest#releases/tags/}" --argjson z "${STUB_PAGE_SIZE:-1000000}" \
+      '.[] | select(.tag_name == $t) | .assets |= .[0:$z]' "$rels" || notfound ;;
+  "POST releases")
+    [ "$input" = - ] || { echo "stub gh: POST expects --input -" >&2; exit 64; }
+    if [ -n "${STUB_EMPTY:-}" ] && [ ! -d "$d/files" ]; then
+      echo '{"message":"Repository is empty."}'; echo "gh: Repository is empty. (HTTP 422)" >&2; exit 1
+    fi
+    body=$(cat)
+    jq -e --argjson b "$body" 'any(.[]; .tag_name == $b.tag_name)' "$rels" >/dev/null &&
+      { echo '{"message":"Validation Failed"}'; echo "gh: Validation Failed (HTTP 422)" >&2; exit 1; }
+    rid=$(jq '(map(.id) | max // 6000) + 1' "$rels")
+    jq --argjson b "$body" --argjson r "$rid" --arg repo "$repo" \
+      '. + [{id: $r, tag_name: $b.tag_name, name: $b.name, body: $b.body, make_latest: $b.make_latest,
+             upload_url: "https://uploads.github.com/repos/\($repo)/releases/\($r)/assets{?name,label}", assets: []}]' \
+      "$rels" >"$rels.new"
+    mv "$rels.new" "$rels"
+    if [ -n "${STUB_RELEASE_RACE:-}" ] && [ ! -e "$d/release-raced" ]; then
+      : >"$d/release-raced"
+      echo '{"message":"Validation Failed"}'; echo "gh: Validation Failed (HTTP 422)" >&2; exit 1
+    fi
+    jq --argjson r "$rid" '.[] | select(.id == $r)' "$rels" ;;
+  "GET releases/assets/"*)
+    a=${rest#releases/assets/}
+    [ "$accept" = application/octet-stream ] || { echo "stub gh: an asset's bytes need Accept: application/octet-stream" >&2; exit 64; }
+    [ -f "$d/assets/$a" ] || notfound
+    [ -z "${STUB_NET_FAIL:-}" ] || { echo "Get \"https://objects.githubusercontent.com/github-production-release-asset/$a?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=SECRETCRED&X-Amz-Signature=SECRETSIG&response-content-type=application%2Foctet-stream\": dial tcp: lookup objects.githubusercontent.com: no such host" >&2; exit 1; }
+    cat "$d/assets/$a" ;;
+  "GET releases/"*/assets)
+    r=${rest#releases/}; r=${r%/assets}
+    jq -e --argjson r "$r" '.[] | select(.id == $r) | .assets' "$rels" || notfound ;;
+  "POST issues/"*/labels)
+    n=${rest#issues/}; n=${n%/labels}
+    add=$(cat)
+    [ -z "${STUB_LABEL_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    [ -n "${STUB_LABEL_IGNORE:-}" ] || set_labels "$n" "(. + $(jq -c .labels <<<"$add")) | unique"
+    labels_of "$n" ;;
+  "DELETE issues/"*/labels/*)
+    n=${rest#issues/}; n=${n%%/*}
+    enc=${rest##*/labels/}
+    name=$(printf '%b' "${enc//%/\\x}")
+    [ -z "${STUB_LABEL_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    labels_of "$n" | jq -e --arg l "$name" 'any(.[]; .name == $l)' >/dev/null || notfound
+    [ -n "${STUB_LABEL_IGNORE:-}" ] || set_labels "$n" "map(select(. != $(jq -n --arg l "$name" '$l')))"
+    labels_of "$n" ;;
+  # A comment a test added without updated_at is new to a sync.
+  "GET issues/comments")
+    lag=''
+    if [ -n "${STUB_COMMENTS_LAG:-}" ] && [ -e "$d/lagging" ]; then lag=$(cat "$d/lagging"); rm "$d/lagging"; fi
+    jq --arg s "$since" --arg y "${STUB_SYNC:-}" --arg h "$lag" \
+      '($h | split("\n") | map(select(. != "") | tonumber)) as $h
+       | map(select((.updated_at // (if $y != "" then "9" else .created_at end)) >= $s) | select(.id | IN($h[]) | not))' "$db" ;;
+  "GET issues/comments/"*)
+    jq -e --argjson id "${rest##*/}" '.[] | select(.id == $id)' "$db" || notfound ;;
+  "GET issues/"*/comments)
+    if [ -n "${STUB_LIST_FAIL:-}" ] && [ -e "$d/posted" ]; then echo "gh: HTTP 502" >&2; exit 1; fi
+    n=${rest#issues/}; n=${n%/comments}
+    hide=${STUB_HIDE:-}
+    if [ -n "${STUB_HIDE_READS:-}" ] && [ -e "$d/posted" ]; then
+      reads=$(($(cat "$d/reads" 2>/dev/null || echo 0) + 1))
+      echo "$reads" >"$d/reads"
+      [ "$reads" -le "$STUB_HIDE_READS" ] || hide=''
+    fi
+    jq --arg u "/issues/$n" --arg h "$hide" \
+      '($h | split(" ") | map(select(. != "") | tonumber)) as $h
+       | map(select(.issue_url | endswith($u)) | select(.id | IN($h[]) | not))' "$db" ;;
+  "POST issues/"*/comments)
+    n=${rest#issues/}; n=${n%/comments}
+    [ "$input" = - ] || { echo "stub gh: POST expects --input -" >&2; exit 64; }
+    body=$(cat)
+    [ "${STUB_OFFLINE:-}" != at-post ] || offline
+    [ "${STUB_POST_FAIL:-}" != before ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    race=${STUB_RACE:-}
+    if [ -n "$race" ] && [ ! -e "$d/raced" ]; then touch "$d/raced"; else race=''; fi
+    # The rival carries our marker and header block (up to the first blank line).
+    rival=$(printf '%s' "$body" | jq '{body: ((.body | split("\n\n")[0]) + "\n\nCompeting post.\n")}')
+    [ "$race" != before ] || append "$n" "$rival" >/dev/null
+    [ -z "${STUB_COMMENT_MANGLE:-}" ] || body='{"body": "mangled"}'
+    if [ -n "${STUB_DURING_POST:-}" ] && [ ! -e "$d/during" ]; then
+      touch "$d/during"
+      during=$STUB_DURING_POST
+      if [ -n "${STUB_DURING_WAIT:-}" ]; then
+        slept=$(grep -c '^sleep ' "$d/calls.log" || true)
+        (unset STUB_DURING_POST STUB_DURING_WAIT; eval "$during") </dev/null >/dev/null 2>&1 &
+        for _ in $(seq 100); do
+          [ "$(grep -c '^sleep ' "$d/calls.log" || true)" -le "$slept" ] || break
+          command -p sleep 0.1
+        done
+      else
+        (unset STUB_DURING_POST; eval "$during")
+      fi
+    fi
+    ours=$(append "$n" "$body")
+    touch "$d/posted"
+    [ -z "${STUB_COMMENTS_LAG:-}" ] || jq '.id' <<<"$ours" >>"$d/lagging"
+    [ "$race" != after ] || append "$n" "$rival" >/dev/null
+    [ "${STUB_OFFLINE:-}" != after-post ] || offline
+    printf '%s\n' "$ours"
+    [ "${STUB_POST_FAIL:-}" != after ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    ;;
+  "GET issues/"*)
+    [ "${STUB_ISSUE_FAIL:-}" != "${rest#issues/}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    # A direct read carries parent_issue_url, null when there is no parent.
+    jq -e --argjson n "${rest#issues/}" --arg r "$repo" '. as $all | .[] | select(.number == $n)
+      | {sub_issues_summary: {total: ([$all[] | select(.parent == $n)] | length)}}
+        + {parent_issue_url: (if .parent then "https://api.github.com/repos/\($r)/issues/\(.parent)" else null end)} + .' "$d/issues.json" || notfound ;;
+  "PATCH issues/"*)
+    n=${rest#issues/}
+    [ "$input" = - ] || { echo "stub gh: PATCH expects --input -" >&2; exit 64; }
+    body=$(cat)
+    [ -z "${STUB_PATCH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    [ -z "${STUB_PATCH_MANGLE:-}" ] || body='{"body": "mangled"}'
+    jq --argjson n "$n" --argjson b "$body" 'map(if .number == $n then . + $b else . end)' \
+      "$d/issues.json" >"$d/issues.new"
+    mv "$d/issues.new" "$d/issues.json"
+    touch_issue "$n"
+    jq --argjson n "$n" '.[] | select(.number == $n)' "$d/issues.json" ;;
+  *) echo "stub gh: unsupported $method $path" >&2; exit 64 ;;
+esac

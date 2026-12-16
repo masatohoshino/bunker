@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "bunker": {
+      "type": "stdio",
+      "command": "./skills/bunker-memory/scripts/coord",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "COORD_NO_DOWNLOAD": "1"
+      }
+    }
+  }
+}

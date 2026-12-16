@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: coord
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: shellcheck
+        run: >-
+          shellcheck skills/bunker-memory/scripts/coord tools/build-coord skills/bunker/scripts/lead-digest
+          skills/bunker/scripts/lead-resume skills/bunker/scripts/lead-commit
+          skills/bunker/scripts/lead-coord tests/run-tests.sh tests/launcher-tests.sh
+          tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/stub/gh
+          tests/stub/sleep hooks/session-start codex/setup codex/launcher
+      - name: go vet and go test
+        run: go vet ./... && go test ./...
+      - name: release build
+        run: tools/build-coord
+      - name: coord tests
+        run: bash tests/run-tests.sh
+      - name: launcher tests
+        run: bash tests/launcher-tests.sh
+      - name: lead-digest tests
+        run: bash tests/lead-digest-tests.sh
+      - name: lead-commit tests
+        run: bash tests/lead-commit-tests.sh
+      - name: docs tests
+        run: bash tests/docs-tests.sh

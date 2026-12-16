@@ -1,0 +1,37 @@
+[
+ {
+  "number": 101,
+  "title": "Legacy marker shapes",
+  "state": "open",
+  "comments": 17
+ },
+ {
+  "number": 102,
+  "title": "Schema v1 Work Item",
+  "state": "open",
+  "comments": 6,
+  "body": "v1 (2026-10-01)\r\n\r\n## Purpose\r\nShip the thing.\r\n\r\n## Result\r\n(fill in at close)\r\n\r\n## Notes\r\nKept as is.\r\n"
+ },
+ {
+  "number": 103,
+  "title": "Closed Work Item",
+  "state": "closed",
+  "comments": 1
+ },
+ {
+  "number": 104,
+  "title": "Empty Work Item",
+  "state": "open",
+  "comments": 0,
+  "body": "## Purpose\nNo Result section yet.\n"
+ },
+ {
+  "number": 105,
+  "title": "A pull request",
+  "state": "open",
+  "comments": 2,
+  "pull_request": {
+   "url": "https://api.github.com/repos/example/coord-demo/pulls/105"
+  }
+ }
+]

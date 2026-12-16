@@ -2,20 +2,27 @@
 # build-coord: builds the coord binaries a bunker release carries.
 #   tools/build-coord            cross-compiles linux, darwin and windows on
 #                                amd64 and arm64 into dist/, with SHA256SUMS,
-#                                LICENSE and THIRD_PARTY_NOTICES
+#                                LICENSE and THIRD_PARTY_NOTICES, and writes
+#                                the same sums into the plugin as
+#                                skills/bunker-memory/scripts/coord.sha256,
+#                                which the launcher checks a download against
 #   tools/build-coord --install  builds the binary for this machine where the
 #                                launcher looks for it (BUNKER_DIR, else the
 #                                bunker data directory), for tests and local use
 # The version is the launcher's VERSION. GO names the go command (default go).
+# The build is reproducible: -trimpath and -buildvcs=false leave out the
+# folder and the commit, so the same source and Go version give the same
+# bytes from any commit, and the sums committed with the plugin hold for the
+# release built from that commit.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 go=${GO:-go}
-version=$(sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "$root/skills/bunker-memory/scripts/coord")
+version=$(sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "$root/plugins/bunker/skills/bunker-memory/scripts/coord")
 [ -n "$version" ] || { echo "build-coord: no VERSION line in the launcher" >&2; exit 1; }
 
 build() { # goos goarch output
-  (cd "$root" && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 "$go" build -trimpath -ldflags "-s -w -X main.version=$version" -o "$3" ./cmd/coord)
+  (cd "$root" && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 "$go" build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "$3" ./cmd/coord)
 }
 
 case "${1:-}" in
@@ -54,9 +61,10 @@ case "${1:-}" in
       if command -v sha256sum >/dev/null; then sha256sum coord-*; else shasum -a 256 coord-*; fi
     ) >"$dist/SHA256SUMS.tmp"
     mv "$dist/SHA256SUMS.tmp" "$dist/SHA256SUMS"
+    { printf '# coord %s\n# built with %s\n' "$version" "$("$go" env GOVERSION)" && cat "$dist/SHA256SUMS"; } >"$root/plugins/bunker/skills/bunker-memory/scripts/coord.sha256"
     cp "$root/LICENSE" "$dist/LICENSE"
     cp "$root/THIRD_PARTY_NOTICES" "$dist/THIRD_PARTY_NOTICES"
-    printf 'build-coord: coord %s for 6 platforms in %s; attach every file there to the release v%s\n' "$version" "$dist" "$version"
+    printf 'build-coord: coord %s for 6 platforms in %s; attach every file there to the release v%s, and commit plugins/bunker/skills/bunker-memory/scripts/coord.sha256 before tagging it\n' "$version" "$dist" "$version"
     ;;
   *)
     echo "usage: tools/build-coord [--install]" >&2

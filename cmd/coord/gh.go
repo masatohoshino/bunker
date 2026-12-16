@@ -540,7 +540,7 @@ func judgeRepo(mode, full, private string) {
 			return
 		}
 		if mode != "write" {
-			warn(repo + " is public: anyone can read this record and add Issues and comments to it (SECURITY.md)")
+			warn(repo + " is public: anyone can read this record and add Issues and comments to it (" + docsURL + "SECURITY.md)")
 			return
 		}
 		if inline {

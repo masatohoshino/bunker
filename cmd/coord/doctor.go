@@ -349,7 +349,7 @@ func cmdDoctor() {
 		if asciiLower(allowPublic()) == asciiLower(repo) {
 			row("info", "public, as COORD_ALLOW_PUBLIC allows")
 		} else {
-			row("ask", "public: anyone can read this record (SECURITY.md); make it private in Settings, General, Danger Zone")
+			row("ask", "public: anyone can read this record ("+docsURL+"SECURITY.md); make it private in Settings, General, Danger Zone")
 			hold = "the repository is private"
 		}
 	default:
@@ -735,7 +735,7 @@ func doctorCache() {
 	p := cachePath(repo)
 	dir := filepath.Dir(p)
 	if err := dirWritable(dir); err != nil {
-		row("ask", "cache directory "+dir+" cannot be written ("+err.Error()+"); coord uses $TMPDIR or memory instead: allow the directory in the agent's sandbox (docs/REFERENCE.md, Sandboxes) or set BUNKER_DIR")
+		row("ask", "cache directory "+dir+" cannot be written ("+err.Error()+"); coord uses $TMPDIR or memory instead: allow the directory in the agent's sandbox ("+docsURL+"docs/REFERENCE.md#sandboxes) or set BUNKER_DIR")
 	} else {
 		row("ok", "cache directory "+dir+" is writable")
 	}

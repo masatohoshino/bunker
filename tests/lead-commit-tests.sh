@@ -5,7 +5,7 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-lc="$here/../skills/bunker/scripts/lead-commit"
+lc="$here/../plugins/bunker/skills/bunker/scripts/lead-commit"
 work=$(mktemp -d)
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT

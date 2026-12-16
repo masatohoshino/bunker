@@ -1,0 +1,5 @@
+interface:
+  display_name: "Set up and check memory"
+  short_description: "Set up, check or repair the memory, or move it to GitHub"
+  icon_small: "../../assets/icon.svg"
+  icon_large: "../../assets/icon.png"

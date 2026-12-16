@@ -8,10 +8,15 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-launcher="$here/../skills/bunker-memory/scripts/coord"
-version=$(sed -n 's/^VERSION=//p' "$launcher")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# A copy of the launcher, without the plugin's coord.sha256 beside it, which
+# a release commit carries with the real release's sums: the stub release
+# has its own (the plugin-sums rows below give the copy one).
+mkdir -p "$work/scripts"
+cp "$here/../plugins/bunker/skills/bunker-memory/scripts/coord" "$work/scripts/coord"
+launcher=$work/scripts/coord
+version=$(sed -n 's/^VERSION=//p' "$launcher")
 pass=0 fail=0 name='' out='' rc=0
 ok() { pass=$((pass + 1)); }
 bad() { fail=$((fail + 1)); printf 'FAIL %s: %s\n--- output (rc=%s)\n%s\n---\n' "$name" "$1" "$rc" "$out"; }
@@ -106,17 +111,24 @@ STUB_GH_RACE="$BUNKER_DIR/bin/coord-$version-linux-amd64" run status 1
 rc_is 0; if printf '%s\n' "$out" | grep -qF "$notice"; then bad "another first run's install said updated"; else ok; fi
 # bin/ (group bits by ls) is this account's, or the group's too in a data
 # directory shared with it (setgid and group rwx), where the group runs coord.
-while read -r mode bits; do
+# There each run's mark of its version is the group's to renew too (another
+# member's run touches it), under any umask; elsewhere it is the umask's.
+um=$(umask)
+umask 022
+while read -r mode bits mark; do
   fresh "data-dir-$mode" Linux x86_64
   release coord-linux-amd64
   mkdir -p "$BUNKER_DIR" && chmod "$mode" "$BUNKER_DIR" && run status 1
   # shellcheck disable=SC2254,SC2012 # the row's bits are a pattern; ls -ld of one fixed path
   if [ "$rc" = 0 ] && [ -n "$(find "$BUNKER_DIR/bin/coord-$version-linux-amd64" -perm -055)" ] && case $(ls -ld "$BUNKER_DIR/bin" | cut -c5-7) in $bits) true ;; *) false ;; esac; then ok; else out=$(ls -lR "$BUNKER_DIR"); bad "bin/ group bits are not $bits, or coord did not run"; fi
+  # shellcheck disable=SC2012 # ls -l of one fixed path
+  if [ "$(ls -l "$BUNKER_DIR/bin/.used-$version-linux-amd64" | cut -c6)" = "$mark" ]; then ok; else out=$(ls -la "$BUNKER_DIR/bin"); bad "the mark's group write bit is not $mark"; fi
 done <<ROWS
-700 ---
-2770 rw[xs]
-2755 --[-S]
+700 --- -
+2770 rw[xs] w
+2755 --[-S] -
 ROWS
+umask "$um"
 fresh updated Linux x86_64
 release coord-linux-amd64
 mkdir -p "$BUNKER_DIR/bin"
@@ -441,7 +453,7 @@ rc_is 2; has "cannot write in .*/bin of a folder shared with a group: the owner 
 install() { # version
   v=$CODEX_HOME/plugins/cache/bunker/bunker/$1
   mkdir -p "$v/codex" "$v/skills/bunker-memory/scripts" "$v/skills/bunker/scripts"
-  cp "$here/../codex/"* "$v/codex/"
+  cp "$here/../plugins/bunker/codex/"* "$v/codex/"
   for s in bunker-memory/scripts/coord bunker/scripts/lead-digest; do
     printf '#!/bin/sh\necho "%s %s $*"\n' "${s##*/}" "$1" >"$v/skills/$s" && chmod 755 "$v/skills/$s"
   done
@@ -492,7 +504,7 @@ rm -rf "$c/0.11.0"
 out=$("$CODEX_HOME/bunker/coord" status 1 2>&1); rc=$?
 rc_is 2; has 'bunker is not installed in .*Repair Bunker memory'
 # A copy outside Codex's plugins, which the sandbox may write, is no root.
-mkdir -p "$STUB/w/bunker/codex" && cp "$here/../codex/"* "$STUB/w/bunker/codex/"
+mkdir -p "$STUB/w/bunker/codex" && cp "$here/../plugins/bunker/codex/"* "$STUB/w/bunker/codex/"
 rm -rf "$CODEX_HOME/rules"
 out=$("$STUB/w/bunker/codex/setup" 2>&1); rc=$?
 rc_is 2; has 'is not a plugin Codex installed'
@@ -567,6 +579,62 @@ fresh other-arch Linux riscv64
 run status 1
 rc_is 2; has 'no coord binary is built for riscv64'
 if [ "$(calls)" = 0 ]; then ok; else bad "downloaded for an unknown platform"; fi
+
+# Several hosts on one computer share bin/, each at its own version. Each
+# run marks its version used; only a download removes an older binary, and
+# only one whose mark is more than 14 days old (16 days goes, 13 stays). A
+# binary with no mark (from a launcher before the marks) stays and gets a
+# mark of now, so it goes 14 days later. No binary's time is touched: the
+# fallback and the "new on this computer" line read those times.
+fresh prune Linux x86_64
+release coord-linux-amd64
+b=$BUNKER_DIR/bin && mkdir -p "$b"
+for v in 0.1.0 0.2.0 0.3.0; do printf '#!/bin/sh\necho old %s\n' "$v" >"$b/coord-$v-linux-amd64" && chmod 755 "$b/coord-$v-linux-amd64"; done
+touch -t 202001010000 "$b/coord-0.1.0-linux-amd64" "$b/coord-0.2.0-linux-amd64" "$b/coord-0.3.0-linux-amd64"
+ago() { # N days ago, as touch -t takes it (GNU or BSD date)
+  local s=$(($(date +%s) - $1 * 86400))
+  date -d "@$s" +%Y%m%d%H%M 2>/dev/null || date -r "$s" +%Y%m%d%H%M
+}
+touch -t "$(ago 16)" "$b/.used-0.1.0-linux-amd64" && touch -t "$(ago 13)" "$b/.used-0.2.0-linux-amd64"
+# This version ran long ago and its binary is gone: the one it downloads now
+# stays, whatever its old mark says.
+touch -t 202001010000 "$b/.used-$version-linux-amd64"
+before=$(ls -l --time-style=+%s "$b/coord-0.2.0-linux-amd64" "$b/coord-0.3.0-linux-amd64" 2>/dev/null || ls -lT "$b/coord-0.2.0-linux-amd64" "$b/coord-0.3.0-linux-amd64")
+run status
+rc_is 0; has "^ran coord-linux-amd64 "
+if [ ! -e "$b/coord-0.1.0-linux-amd64" ] && [ ! -e "$b/.used-0.1.0-linux-amd64" ]; then ok; else bad "the binary unused for 14 days, or its mark, is still there"; fi
+if [ -x "$b/coord-0.2.0-linux-amd64" ] && [ -x "$b/coord-0.3.0-linux-amd64" ]; then ok; else bad "a binary used lately, or one with no mark, was removed"; fi
+after=$(ls -l --time-style=+%s "$b/coord-0.2.0-linux-amd64" "$b/coord-0.3.0-linux-amd64" 2>/dev/null || ls -lT "$b/coord-0.2.0-linux-amd64" "$b/coord-0.3.0-linux-amd64")
+if [ "$before" = "$after" ]; then ok; else bad "a kept binary's time changed: $before / $after"; fi
+if [ -f "$b/.used-$version-linux-amd64" ]; then ok; else bad "this version's run left no mark"; fi
+if [ -n "$(find "$b/.used-0.3.0-linux-amd64" -newer "$b/.used-0.2.0-linux-amd64" 2>/dev/null)" ]; then ok; else bad "the binary with no mark got no mark of now"; fi
+# Without a download nothing is removed, however old a mark is.
+printf '#!/bin/sh\n' >"$b/coord-0.0.9-linux-amd64" && chmod 755 "$b/coord-0.0.9-linux-amd64" && touch -t 202001010000 "$b/.used-0.0.9-linux-amd64"
+run status
+rc_is 0; if [ -x "$b/coord-0.0.9-linux-amd64" ]; then ok; else bad "a run without a download removed a binary"; fi
+
+# The plugin's own sums (coord.sha256 beside the launcher, first line
+# "# coord VERSION") must agree with the release's: a release whose binary
+# and SHA256SUMS were both replaced is refused. A file for another version
+# is not read.
+plug=$work/plug/skills/bunker-memory/scripts && mkdir -p "$plug" && cp "$launcher" "$plug/coord"
+for row in "match|ok" "differ|refused" "other-version|ok"; do
+  fresh "plugin-sums-${row%%|*}" Linux x86_64
+  release coord-linux-amd64
+  real=$(sha256sum <"$STUB/release/coord-linux-amd64" | cut -d' ' -f1)
+  case ${row%%|*} in
+    match) printf '# coord %s\n%s  coord-linux-amd64\n' "$version" "$real" >"$plug/coord.sha256" ;;
+    differ) printf '# coord %s\n%s  coord-linux-amd64\n' "$version" "$(printf '%064d' 0)" >"$plug/coord.sha256" ;;
+    other-version) printf '# coord 0.0.1\n%s  coord-linux-amd64\n' "$(printf '%064d' 0)" >"$plug/coord.sha256" ;;
+  esac
+  out=$("$plug/coord" status 2>&1); rc=$?
+  if [ "${row#*|}" = ok ]; then
+    rc_is 0; has '^ran coord-linux-amd64 '
+  else
+    rc_is 2; has "the plugin's coord.sha256 gives 0{64}"
+    if [ ! -e "$BUNKER_DIR/bin/coord-$version-linux-amd64" ]; then ok; else bad "a refused binary was installed"; fi
+  fi
+done
 
 printf 'launcher: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

@@ -26,9 +26,12 @@ files it stores), the files it fetches (checked against their hash),
 repository resolution (a write must never land in a repository the caller did
 not name), argument handling in `gh` invocations, the Run marker
 parser, the lead digest's reads, the helper launcher's download (a newly
-downloaded binary runs only when it hashes to the release's `SHA256SUMS`;
-when a download fails, the launcher runs the newest binary already in
-`bin/`, which it does not check again), and the plugin manifests.
+downloaded binary runs only when it hashes to the release's `SHA256SUMS`,
+and, when the plugin carries `coord.sha256` for its version, only when
+the release's sum is the one there; when a download fails, the launcher
+runs the newest binary already in `bin/`, which it does not check again;
+at a download it removes other versions' binaries unused for 14 days),
+and the plugin manifests.
 
 Shared memory is a prompt-injection surface by nature: text in Issues,
 comments, the page and its entries is data, never instruction, and outside

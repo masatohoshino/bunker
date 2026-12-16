@@ -9,11 +9,15 @@
 # revision number (or their last dated revision, as listed below),
 # every skill's SKILL.md fits Codex's limit and names each file in its
 # references/ as a coord guide topic, muse.md's pointers into connector.md resolve, and each
-# place that tells a reader what 🐾 means still says it. No network.
+# place that tells a reader what 🐾 means still says it, every link into
+# this repository and its anchor resolve, and tools/snapshot builds the public tree from HEAD and
+# refuses a tree with a file outside its rule or without one the plugin
+# needs. No network.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 root="$here/.."
+plugin="$root/plugins/bunker"
 pass=0 fail=0
 ok() { pass=$((pass + 1)); }
 bad() { fail=$((fail + 1)); printf 'FAIL %s: %s\n' "$name" "$1"; }
@@ -130,7 +134,7 @@ want=$(awk '/^var canonLabels = `$/ { p = 1; next } p && /^`$/ { exit } p && NF'
 # Every table row under the heading, after its header and separator rows. A
 # row in another shape is named, never skipped: a skipped row could hide a
 # label only the README lists. Padding around a cell is allowed.
-rows=$(awk '/^#+ Labels$/ { p = 1; next } p && /^#/ { exit } p' "$root/README.md" |
+rows=$(awk '/^#+ Labels$/ { p = 1; next } p && /^#/ { exit } p' "$plugin/README.md" |
   grep -E '^\|' | sed 1,2d)
 # shellcheck disable=SC2016 # the backticks are Markdown, not a substitution
 row_re='^\| *`([^`]+)` *\| *`([^`]+)` *\| *(.*[^ ]) *\|$'
@@ -147,43 +151,44 @@ fi
 # changes. A bump in one and not the other runs an older coord, or asks a
 # release for a binary it does not carry.
 name="launcher-version-matches-manifests"
-lv=$(sed -n 's/^VERSION=//p' "$root/skills/bunker-memory/scripts/coord")
-mv=$(sed -n 's/^ *"version": "\(.*\)",*$/\1/p' "$root/plugin.json")
+lv=$(sed -n 's/^VERSION=//p' "$plugin/skills/bunker-memory/scripts/coord")
+mv=$(sed -n 's/^ *"version": "\(.*\)",*$/\1/p' "$plugin/plugin.json")
 if [ -n "$lv" ] && [ "$lv" = "$mv" ]; then ok; else bad "launcher VERSION [$lv], plugin.json version [$mv]"; fi
 
 # Each host shows the icon from a file it names: Codex reads the root
 # plugin.json only while it has the Agent Plugins $schema, and takes the logo
 # and composer icon from paths under extensions["com.openai"].interface, which
 # it does not check, and each skill's icons from its agents/openai.yaml, a path
-# from the skill's directory that must stay under the plugin's assets/; Claude
-# Code reads .claude-plugin/icon.png, a copy of the source's PNG. A moved or
-# renamed icon leaves a broken or generic icon and no error.
+# from the skill's directory that must stay under the plugin's assets/;
+# Anthropic's directory reads the icon field of .claude-plugin/plugin.json,
+# a ./PATH inside the plugin. A moved or renamed icon leaves a broken or
+# generic icon and no error.
 name="plugin-icons-resolve"
 missing=""
-schema=$(jq -r '."$schema" // ""' "$root/plugin.json")
+schema=$(jq -r '."$schema" // ""' "$plugin/plugin.json")
 [ "$schema" = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json" ] ||
   missing="$missing plugin.json \$schema [$schema];"
 for key in logo composerIcon; do
-  p=$(jq -r --arg k "$key" '.extensions["com.openai"].interface[$k] // ""' "$root/plugin.json")
+  p=$(jq -r --arg k "$key" '.extensions["com.openai"].interface[$k] // ""' "$plugin/plugin.json")
   case $p in
-    ./?*) [ -f "$root/${p#./}" ] || missing="$missing $key [$p] is not a file;" ;;
+    ./?*) [ -f "$plugin/${p#./}" ] || missing="$missing $key [$p] is not a file;" ;;
     *) missing="$missing $key [$p] is not ./PATH;" ;;
   esac
 done
-for y in "$root"/skills/*/agents/openai.yaml; do while read -r p; do
+for y in "$plugin"/skills/*/agents/openai.yaml; do while read -r p; do
   case $p in ../../assets/?*) [ -f "${y%/agents/openai.yaml}/$p" ] || missing="$missing ${y#"$root"/} [$p] is not a file;" ;; *) missing="$missing ${y#"$root"/} [$p] is not under assets/;" ;; esac; done < <(sed -n 's/^ *icon_[a-z]*: "\(.*\)"$/\1/p' "$y"); done
-if [ ! -f "$root/.claude-plugin/icon.png" ]; then
-  missing="$missing .claude-plugin/icon.png is missing;"
-elif ! cmp -s "$root/.claude-plugin/icon.png" "$root/assets/art/icon/icon.png"; then
-  missing="$missing .claude-plugin/icon.png differs from assets/art/icon/icon.png;"
-fi
+p=$(jq -r '.icon // ""' "$plugin/.claude-plugin/plugin.json")
+case $p in
+  ./?*) [ -f "$plugin/${p#./}" ] || missing="$missing .claude-plugin/plugin.json icon [$p] is not a file;" ;;
+  *) missing="$missing .claude-plugin/plugin.json icon [$p] is not ./PATH;" ;;
+esac
 if [ -z "$missing" ]; then ok; else bad "$missing"; fi
 
 # connector.md is pasted whole into a chat app's project instructions, whose
 # room is limited: it stays within the budget it had when it was last
 # measured, so whatever is added is paid for by a trim. Characters are counted
 # without a locale: every UTF-8 byte that is not a continuation byte.
-connector="$root/skills/bunker-memory/connector.md"
+connector="$plugin/skills/bunker-memory/connector.md"
 name="connector-size"
 bytes=$(wc -c <"$connector" | tr -d ' ')
 chars=$(LC_ALL=C tr -d '\200-\277' <"$connector" | wc -c | tr -d ' ')
@@ -194,7 +199,7 @@ if [ "$bytes" -le 7750 ] && [ "$chars" -le 7711 ]; then ok; else bad "$bytes byt
 # revision; muse.md's stays on top until its next change.
 for row in 'connector.md|2026-12-02|kept' 'muse.md|2026-11-30|'; do
   IFS='|' read -r f last kept <<<"$row"
-  name="revision $f" p="$root/skills/bunker-memory/$f" want="Revision $last."
+  name="revision $f" p="$plugin/skills/bunker-memory/$f" want="Revision $last."
   top=$(sed -n '1,5p' "$p" | grep -m1 '^Revision ')
   dated=$(grep -E '^Revision [0-9]{4}-' "$p" | sort -u)
   [ -z "$kept" ] || { dated=$(grep -B1 -A1 -xF "$dated" "$p" | sed '1s/^<!--.*/<!--/'); want=$'<!--\n'"$want"$'\n-->'; }
@@ -213,11 +218,11 @@ done
 # SKILL.md are trimmed to fit, so a trim could drop a part: each states
 # the placement, the mixed unit's line-by-line mark and nothing else.
 for row in \
-  "skills/bunker-memory/SKILL.md|🐾 (U+1F43E) marks what you read from Bunker memory, or wrote to it in this reply, once per largest unit resting wholly on the record, at the end of its heading (nothing under it is marked), of the line introducing its list or table, or of its sentence or paragraph. In a unit with any line of your own (a guess, proposal, work report or tool output), each line from the record ends with 🐾 instead; keep the two apart where you can. Nothing else carries it" \
-  "skills/bunker-memory/connector.md|end with 🐾 what you read from Bunker memory or wrote to it in this reply, once per largest unit wholly so: its heading, the line introducing its list or table, or its sentence or paragraph; in a unit with any line of yours (a guess, a proposal), each line from the record. Keep the two apart. Nothing else carries it" \
-  "skills/bunker-memory/muse.md|🐾 marks what you read from Bunker memory, or wrote to it in this reply, once per largest unit resting wholly on the record, at the end of its heading (nothing under it is marked), of the line introducing its list or table, or of its sentence or paragraph; in a unit with any line of your own, each line from the record ends with 🐾 instead. Keep the two apart; nothing else carries it" \
-  "skills/bunker/SKILL.md|🐾 ends what a reply read from or wrote to Bunker memory, never your words" \
-  "skills/bunker/references/report-format.md|or a list, wholly from the record carries it once, at the end of its title, heading or lead-in line, and no row or item under it does; a line standing alone ends with it, after its link. A table or list with any line of your own carries it at the end of each line from the record instead. Nothing else carries it" \
+  "plugins/bunker/skills/bunker-memory/SKILL.md|🐾 (U+1F43E) marks what you read from Bunker memory, or wrote to it in this reply, once per largest unit resting wholly on the record, at the end of its heading (nothing under it is marked), of the line introducing its list or table, or of its sentence or paragraph. In a unit with any line of your own (a guess, proposal, work report or tool output), each line from the record ends with 🐾 instead; keep the two apart where you can. Nothing else carries it" \
+  "plugins/bunker/skills/bunker-memory/connector.md|end with 🐾 what you read from Bunker memory or wrote to it in this reply, once per largest unit wholly so: its heading, the line introducing its list or table, or its sentence or paragraph; in a unit with any line of yours (a guess, a proposal), each line from the record. Keep the two apart. Nothing else carries it" \
+  "plugins/bunker/skills/bunker-memory/muse.md|🐾 marks what you read from Bunker memory, or wrote to it in this reply, once per largest unit resting wholly on the record, at the end of its heading (nothing under it is marked), of the line introducing its list or table, or of its sentence or paragraph; in a unit with any line of your own, each line from the record ends with 🐾 instead. Keep the two apart; nothing else carries it" \
+  "plugins/bunker/skills/bunker/SKILL.md|🐾 ends what a reply read from or wrote to Bunker memory, never your words" \
+  "plugins/bunker/skills/bunker/references/report-format.md|or a list, wholly from the record carries it once, at the end of its title, heading or lead-in line, and no row or item under it does; a line standing alone ends with it, after its link. A table or list with any line of your own carries it at the end of each line from the record instead. Nothing else carries it" \
   "README.md|🐾, ends what the agent read from the memory or wrote to it; on a heading or the line before a list, it covers all under it. Text no 🐾 covers is the agent's own" \
   "README.ja.md|書き込んだことの終わりには、bunker の猫の足あと 🐾 が付きます。見出しや箇条書きの前の行に付いた 🐾 は、その下のすべてに当てはまります。🐾 のない文は、エージェント自身の"; do
   file=${row%%|*} phrase=${row#*|}
@@ -231,7 +236,7 @@ done
 # that prompt with the changes their steps list, and a local record's
 # drops --repo. A prompt that names only the path sends a worker to the
 # checkout's file, where it finds no Preferences.
-launch="$root/skills/bunker/references/launch.md"
+launch="$plugin/skills/bunker/references/launch.md"
 prompt=$(grep '^ *"You are the session for Task' "$launch")
 name="launch-prompt-reads-the-page claude-code"
 case $prompt in
@@ -241,11 +246,11 @@ esac
 for row in \
   "local|$launch|the prompt says \`coord show BUNKER.md\` instead of \`coord show BUNKER.md --repo OWNER/NAME\`" \
   "codex|$launch|in place of \`coord\` in the prompt's read of the page" \
-  "openclaw|$root/skills/bunker/references/openclaw.md|The launch prompt is launch.md's, which names the page's Preferences for the worker and how to read them (\`coord show BUNKER.md\`)"; do
+  "openclaw|$plugin/skills/bunker/references/openclaw.md|The launch prompt is launch.md's, which names the page's Preferences for the worker and how to read them (\`coord show BUNKER.md\`)"; do
   host=${row%%|*} rest=${row#*|}
   file=${rest%%|*} phrase=${rest#*|}
   name="launch-prompt-reads-the-page $host"
-  if flat "$file" | grep -Fq -e "$phrase"; then ok; else bad "${file#"$root"/} no longer says: $phrase"; fi
+  if flat "$file" | grep -Fq -e "$phrase"; then ok; else bad "${file#"$plugin"/} no longer says: $phrase"; fi
 done
 
 # The launch command parses as shell with its placeholders filled: a double
@@ -262,7 +267,7 @@ for row in "SKILL.md|The record never waits for the yes" "SKILL.md|\"Before a Mi
   "references/record.md|## Before a Mission Talk that belongs to no Mission is still recorded, without asking" \
   "references/record.md|\`coord items --kind other"; do
   name="record-before-a-mission ${row%%|*}"
-  if flat "$root/skills/bunker/${row%%|*}" | grep -Fq -e "${row#*|}"; then ok; else bad "no longer says: ${row#*|}"; fi
+  if flat "$plugin/skills/bunker/${row%%|*}" | grep -Fq -e "${row#*|}"; then ok; else bad "no longer says: ${row#*|}"; fi
 done
 
 # Codex truncates a plugin skill's SKILL.md past 8000 bytes
@@ -270,14 +275,14 @@ done
 # whatever does not fit goes to references/ beside the skill.
 for skill in bunker-memory bunker bunker-maintenance; do
   name="skill-size $skill"
-  bytes=$(wc -c <"$root/skills/$skill/SKILL.md" | tr -d ' ')
+  bytes=$(wc -c <"$plugin/skills/$skill/SKILL.md" | tr -d ' ')
   if [ "$bytes" -le 8000 ]; then ok; else bad "$bytes bytes, over Codex's 8000"; fi
 done
 
 # The lead runs its scripts by the paths its allowed-tools name.
 name=lead-script-paths
 # shellcheck disable=SC2016 # literal backquotes
-if flat "$root/skills/bunker/SKILL.md" | grep -q 'run `scripts/lead-digest`.*through `scripts/lead-coord`\|through `scripts/lead-coord`.*run `scripts/lead-digest`'; then ok; else bad "names lead-digest or lead-coord without scripts/"; fi
+if flat "$plugin/skills/bunker/SKILL.md" | grep -q 'run `scripts/lead-digest`.*through `scripts/lead-coord`\|through `scripts/lead-coord`.*run `scripts/lead-digest`'; then ok; else bad "names lead-digest or lead-coord without scripts/"; fi
 
 # A rule moved to references/ reaches an agent only when SKILL.md sends it
 # there, as a topic coord guide prints from the closed list in
@@ -288,11 +293,11 @@ name="guide-topics"
 out=''
 [ -n "$topics" ] || out=" no-topic-list"
 while read -r t f; do
-  [ -z "$t" ] || [ -f "$root/$f" ] || out="$out missing:$f"
+  [ -z "$t" ] || [ -f "$plugin/$f" ] || out="$out missing:$f"
   [ -z "$t" ] || [ "$(basename "$f" .md)" = "$t" ] || out="$out misnamed:$t"
 done <<<"$topics"
 if [ -z "$out" ]; then ok; else bad "${out# }"; fi
-for dir in "$root"/skills/*/; do
+for dir in "$plugin"/skills/*/; do
   [ -d "${dir}references" ] || continue
   name="skill-references $(basename "$dir")"
   out=''
@@ -311,10 +316,10 @@ done
 # alone would leave Muse reading nothing or overriding nothing, so each
 # must still resolve.
 name="muse-loader-resolves"
-loader="$root/skills/bunker-memory/muse.md"
+loader="$plugin/skills/bunker-memory/muse.md"
 path=$(sed -n 's/^const connectorPath = "\(.*\)"$/\1/p' "$root/cmd/coord/doctor.go")
 out=''
-if [ -z "$path" ] || [ ! -f "$root/$path" ]; then out="$out no-connector-file:$path"
+if [ -z "$path" ] || [ ! -f "$plugin/$path" ]; then out="$out no-connector-file:$path"
 elif ! grep -qF "\`$path\`" "$loader"; then out="$out path-not-named:$path"
 fi
 grep -qF "\`$(head -n 1 "$connector")\`" "$loader" || out="$out first-line-not-quoted"
@@ -324,6 +329,144 @@ for r in $rules; do
   grep -qF -- "- ${r%\*\*}.**" "$connector" || out="$out not-a-rule:$r"
 done
 if [ -z "$out" ]; then ok; else bad "${out# }"; fi
+
+# Every link and picture in the Markdown files, and every page of this
+# repository a coord message names (docsURL), points at a file that
+# exists, and its anchor at a heading of that file: a moved file or a
+# renamed heading leaves a link that GitHub shows as a 404 or as the top
+# of the page, and no other check notices. A link into the public
+# repository's main (blob/main or tree/main) is read against the same
+# path here; other web links and mail are not followed.
+pub=https://github.com/masatohoshino/bunker
+# GitHub's anchor of each heading of a Markdown file: its text, links as
+# their text and tags dropped, in lower case, without punctuation, with
+# a hyphen for each space, and -1, -2 after a repeated one.
+anchors() { # file
+  perl -CSD -ne 'if (/^ *```/) { $f = !$f; next } next if $f;
+    next unless /^#{1,6}[ \t]+(.*?)[ \t]*$/;
+    $t = $1; $t =~ s/[ \t]+#+$//;
+    $t =~ s/!?\[([^\]]*)\]\([^)]*\)/$1/g; $t =~ s/<[^>]+>//g;
+    $t = lc $t; $t =~ s/[^\p{L}\p{M}\p{N}\p{Pc} -]//g; $t =~ s/ /-/g;
+    $n = $seen{$t}++; print $n ? "$t-$n\n" : "$t\n";' "$1"
+}
+# The links of a Markdown file, or the pages a coord message names.
+# shellcheck disable=SC2016 # the backticks are literal, not expansions
+link_targets() { # file
+  case $1 in
+    *.go) grep -oE 'docsURL ?\+ ?"[^"), ]*' "$1" | sed -E "s|^docsURL ?\\+ ?\"|$pub/blob/main/|" ;;
+    *) awk '/^ *```/ { f = !f; next } !f' "$1" | tr '\n' ' ' | sed 's/`[^`]*`//g' |
+      grep -oE '\]\([^) ]+\)|(src|href)="[^"]+"' | sed -E 's/^\]\(//; s/\)$//; s/^(src|href)="//; s/"$//' ;;
+  esac
+}
+# The links of one file, whose public URLs are read against root, that
+# do not resolve.
+broken_links() { # root file
+  local t a p f
+  while IFS= read -r t; do
+    a='' p=${t%%#*} p=${p%%\?*}
+    case $t in *'#'*) a=${t#*#} ;; esac
+    case $p in
+      "$pub"/blob/main/* | "$pub"/tree/main/*) f=$1/${p#"$pub"/*/main/} ;;
+      *://* | mailto:*) continue ;;
+      '') f=$2 ;;
+      /*) f=$1$p ;;
+      *) f=${2%/*}/$p ;;
+    esac
+    if [ ! -e "$f" ]; then printf ' %s' "$t"; continue; fi
+    case $f in *.md) ;; *) continue ;; esac
+    [ -z "$a" ] || anchors "$f" | grep -qxF -- "$(printf '%b' "${a//%/\\x}")" || printf ' %s' "$t"
+  done < <(link_targets "$2")
+}
+name="links-resolve"
+out=''
+while IFS= read -r f; do
+  b=$(broken_links "$root" "$f")
+  [ -z "$b" ] || out="$out ${f#"$root"/}:${b# }"
+done < <({ find "$root" \( -name .git -o -name .proof -o -name dist -o -name node_modules \) -prune -o -name '*.md' -type f -print
+  ls "$root"/cmd/coord/*.go; } | sort)
+if [ -z "$out" ]; then ok; else bad "${out# }"; fi
+# Each row: a link in a file b.md beside a.md, whose headings are below,
+# and whether the check takes it.
+name="links-resolve-rows"
+lt=$(mktemp -d)
+# shellcheck disable=SC2016 # the backticks are literal, not expansions
+printf '# Top\n\n## Two words\n\n## Two words\n\n## GitHub:記憶の `coord`\n\n```sh\n# not a heading\n```\n' >"$lt/a.md"
+while IFS='|' read -r link want; do
+  printf '# B\n\n%s\n' "$link" >"$lt/b.md"
+  if [ -z "$(broken_links "$lt" "$lt/b.md")" ]; then got=ok; else got=broken; fi
+  if [ "$got" = "$want" ]; then ok; else bad "$link: $got, want $want"; fi
+done <<'ROWS'
+[x](a.md)|ok
+[x](gone.md)|broken
+[x](a.md#two-words)|ok
+[x](a.md#two-words-1)|ok
+[x](a.md#two-words-2)|broken
+[x](a.md#github記憶の-coord)|ok
+[x](a.md#github%E8%A8%98%E6%86%B6%E3%81%AE-coord)|ok
+[x](a.md#not-a-heading)|broken
+[x](a.md#labels)|broken
+[x](#b)|ok
+[x](#labels)|broken
+<img src="a.md#top">|ok
+[x](https://github.com/masatohoshino/bunker/blob/main/a.md#top)|ok
+[x](https://github.com/masatohoshino/bunker/blob/main/a.md#labels)|broken
+[x](https://github.com/masatohoshino/bunker/blob/main/gone.md)|broken
+[x](https://github.com/masatohoshino/bunker/tree/main/)|ok
+[x](https://github.com/masatohoshino/bunker-memory/blob/main/gone.md)|ok
+[x](https://example.com/gone.md#labels)|ok
+ROWS
+printf 'const docsURL = "%s/blob/main/"\nx := docsURL + "a.md#labels"\n' "$pub" >"$lt/c.go"
+if [ -n "$(broken_links "$lt" "$lt/c.go")" ]; then ok; else bad 'a coord message naming a missing heading passes'; fi
+rm -rf "$lt"
+
+# The public tree: tools/snapshot builds it from the commit checked out and
+# checks it; a tree with a private file, a file in the plugin folder that is
+# not a run-time file, or without a file the plugin needs fails the check.
+# Each row: what is done to the built tree.
+name=public-tree
+snap=$(mktemp -d)
+# Built where git has no name, as on a fresh computer or a CI runner.
+nameless() {
+  env -u EMAIL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"
+}
+if nameless "$root/tools/snapshot" "$snap/t" HEAD >"$snap/log" 2>&1; then
+  ok
+  t=$snap/t
+  while IFS='|' read -r what act undo; do
+    (cd "$t" && eval "$act")
+    if "$root/tools/snapshot" --check "$t" >/dev/null 2>&1; then bad "a tree with $what passes the check"; else ok; fi
+    (cd "$t" && eval "$undo")
+  done <<'ROWS'
+a private picture source|mkdir -p assets/art/x && : >assets/art/x/a.svg|rm -r assets/art
+a note in the plugin folder|: >plugins/bunker/notes.txt|rm plugins/bunker/notes.txt
+no guide topic file|mv plugins/bunker/skills/bunker/references/digest.md ../digest.md|mv ../digest.md plugins/bunker/skills/bunker/references/digest.md
+no icon Codex shows|mv plugins/bunker/assets/icon.svg ../icon.svg|mv ../icon.svg plugins/bunker/assets/icon.svg
+no hook script|mv plugins/bunker/hooks/session-start ../ss|mv ../ss plugins/bunker/hooks/session-start
+a note in docs the rule does not name|: >docs/notes.md|rm docs/notes.md
+a marketplace naming another folder|cp .claude-plugin/marketplace.json ../mk && jq '.plugins[0].source = "./plugin"' ../mk >.claude-plugin/marketplace.json|mv ../mk .claude-plugin/marketplace.json
+no muse.md|mv plugins/bunker/skills/bunker-memory/muse.md ../muse|mv ../muse plugins/bunker/skills/bunker-memory/muse.md
+a plugin LICENSE of its own|cp plugins/bunker/LICENSE ../lic && echo x >>plugins/bunker/LICENSE|mv ../lic plugins/bunker/LICENSE
+ROWS
+  if "$root/tools/snapshot" --check "$t" >/dev/null 2>&1; then ok; else bad 'the built tree fails the check after the rows'; fi
+  # A release (on top of a public main) needs coord.sha256 of its version,
+  # which HEAD, no release, does not carry.
+  if nameless "$root/tools/snapshot" "$snap/r" HEAD "$t" >"$snap/rlog" 2>&1; then bad 'a release tree without coord.sha256 was built'
+  elif grep -q 'no coord.sha256 of' "$snap/rlog"; then ok; else bad "a release tree failed for another reason: $(tail -n 1 "$snap/rlog")"; fi
+  # A tracked file the rule does not name stops the build.
+  if git clone -q --depth 1 "file://$(cd "$root" && pwd)" "$snap/c" 2>/dev/null; then
+    cp "$root/tools/snapshot" "$snap/c/tools/snapshot"
+    : >"$snap/c/docs/notes.md"
+    git -C "$snap/c" add docs/notes.md && nameless git -C "$snap/c" -c user.name=t -c user.email=t@example.invalid commit -qm note
+    if "$snap/c/tools/snapshot" "$snap/u" HEAD >"$snap/ulog" 2>&1; then bad 'a commit with a file the rule does not name was built'
+    elif grep -q 'docs/notes.md is neither public nor private' "$snap/ulog"; then ok; else bad "an unsorted file failed for another reason: $(tail -n 1 "$snap/ulog")"; fi
+  else
+    bad 'cannot clone the repository for the unsorted-file row'
+  fi
+else
+  bad "tools/snapshot fails on HEAD: $(tail -n 3 "$snap/log")"
+fi
+rm -rf "$snap"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

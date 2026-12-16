@@ -11,7 +11,7 @@ Bunker の記憶を GitHub に置く場合だけ：Hermes を動かす OS アカ
 1. Hermes に次を送ります。
 
    ```text
-   https://github.com/masatohoshino/bunker を ~/bunker に clone し、~/bunker/skills を hermes config set で skills.external_dirs に（すでにあるフォルダは残したまま）加えてから、Bunker の記憶をセットアップして。
+   https://github.com/masatohoshino/bunker を ~/bunker に clone し、~/bunker/plugins/bunker/skills を ~/.hermes/config.yaml の skills.external_dirs に（すでにあるフォルダは残したまま）加えてから、Bunker の記憶をセットアップして。
    ```
 
 ## 確かめる

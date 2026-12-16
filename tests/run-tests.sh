@@ -5,7 +5,7 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-coord="$here/../skills/bunker-memory/scripts/coord"
+coord="$here/../plugins/bunker/skills/bunker-memory/scripts/coord"
 export PATH="$here/stub:$PATH"
 unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
 work=$(mktemp -d)
@@ -774,19 +774,19 @@ if printf '%s' "$out" | jq -e '(.issues | map(.issue)) == [102] and .issues[0].l
 # the REST API: a cloud session refuses GraphQL, so gh issue, gh pr and
 # gh project fail there.
 # shellcheck disable=SC2016 # the backticks are literal Markdown, not command substitution
-name=docs-name-repo out=$(grep -nE '`gh (issue|pr|api|project|label) [^`]+`' "$here/../README.md" "$here/../docs/OPERATE.md" \
-  "$here/../skills/bunker-memory/SKILL.md" "$here/../skills/bunker/SKILL.md" \
-  "$here/../skills/bunker-maintenance/SKILL.md" "$here"/../skills/*/references/*.md | grep -vE '`gh api "?repos/(OWNER|\$COORD_REPO)/' || true)
+name=docs-name-repo out=$(grep -nE '`gh (issue|pr|api|project|label) [^`]+`' "$here/../README.md" "$here/../plugins/bunker/docs/OPERATE.md" \
+  "$here/../plugins/bunker/skills/bunker-memory/SKILL.md" "$here/../plugins/bunker/skills/bunker/SKILL.md" \
+  "$here/../plugins/bunker/skills/bunker-maintenance/SKILL.md" "$here"/../plugins/bunker/skills/*/references/*.md | grep -vE '`gh api "?repos/(OWNER|\$COORD_REPO)/' || true)
 if [ -z "$out" ]; then ok; else bad "a documented gh command does not name the repository or is not REST"; fi
 
 # connector.md is pasted unchanged into a chat app's instructions, so it
 # carries working defaults and no placeholder the human must replace.
-name=connector-no-placeholder out=$(grep -nE 'OWNER|<your|chatgpt@<' "$here/../skills/bunker-memory/connector.md" || true)
+name=connector-no-placeholder out=$(grep -nE 'OWNER|<your|chatgpt@<' "$here/../plugins/bunker/skills/bunker-memory/connector.md" || true)
 if [ -z "$out" ]; then ok; else bad "connector.md has a placeholder the human would edit: $out"; fi
 
 # A plain YAML value with ": " or " #" in it breaks strict parsers (Codex,
 # the ChatGPT desktop app), which then skip the skill without a word.
-name=skill-frontmatter-plain out=$(awk 'FNR==1{n=0} /^---$/{n++; next} n==1 && /^[a-z-]+: [^"'"'"'{>|]/ { v=$0; sub(/^[a-z-]+: /, "", v); if (v ~ /: / || v ~ / #/) print FILENAME ": " $1 }' "$here"/../skills/*/SKILL.md)
+name=skill-frontmatter-plain out=$(awk 'FNR==1{n=0} /^---$/{n++; next} n==1 && /^[a-z-]+: [^"'"'"'{>|]/ { v=$0; sub(/^[a-z-]+: /, "", v); if (v ~ /: / || v ~ / #/) print FILENAME ": " $1 }' "$here"/../plugins/bunker/skills/*/SKILL.md)
 if [ -z "$out" ]; then ok; else bad "SKILL.md frontmatter value needs quoting or rewording: $out"; fi
 
 # context-check: local lint of the durable-memory layer; no gh calls.
@@ -1840,12 +1840,12 @@ mkdir -p "$bare" && cp "$coord" "$bare/coord"
 # as a checkout on Windows gives them (Git's core.autocrlf).
 crlf="$work/crlf"
 mkdir -p "$crlf/skills/bunker-memory/scripts" && cp "$coord" "$crlf/skills/bunker-memory/scripts/coord"
-awk '{ printf "%s\r\n", $0 }' "$here/../skills/bunker-memory/connector.md" >"$crlf/skills/bunker-memory/connector.md"
+awk '{ printf "%s\r\n", $0 }' "$here/../plugins/bunker/skills/bunker-memory/connector.md" >"$crlf/skills/bunker-memory/connector.md"
 real_coord=$coord
 lab() { jq "$1" "$STUB_DIR/labels.json" >"$STUB_DIR/labels.new" && mv "$STUB_DIR/labels.new" "$STUB_DIR/labels.json"; }
 # The instance's connector.md, synthetic but for its revision line ("" for none).
 # The plugin's revision is the line the contract names, read from the plugin.
-REV=$(sed -n '1,5s/^Revision \(.*\)\.$/\1/p' "$here/../skills/bunker-memory/connector.md")
+REV=$(sed -n '1,5s/^Revision \(.*\)\.$/\1/p' "$here/../plugins/bunker/skills/bunker-memory/connector.md")
 conn() {
   mkdir -p "$STUB_DIR/files/skills/bunker-memory"
   printf '# Through a GitHub connector\n\n%s\nSynthetic rules.\n' "${1:+Revision $1.
@@ -1939,7 +1939,7 @@ from-template|export STUB_REPO_JSON='{"template_repository": {"name": "bunker", 
 checkins|mkdir -p "$STUB_DIR/leads" "$STUB_DIR/board"; printf c1 >"$STUB_DIR/leads/101"; printf c2 >"$STUB_DIR/leads/102"; printf c3 >"$STUB_DIR/board/103"|--repo example/coord-demo|1|^fix  2 Mission check-ins left from before 0\.25\.0 \(refs/bunker/leads/\), which nothing reads: --fix deletes them; Task claims stay$
 checkins-held|mkdir -p "$STUB_DIR/leads"; printf c1 >"$STUB_DIR/leads/101"; export STUB_PUBLIC=1|--repo example/coord-demo|3|^ask  1 Mission check-in left from before 0\.25\.0 .*; Task claims stay only once the repository is private$
 crlf-plugin|coord=$crlf/skills/bunker-memory/scripts/coord|--repo example/coord-demo|0|^ok   skills/bunker-memory/connector.md: revision [0-9]+$
-crlf-record|awk '{ printf "%s\r\n", $0 }' "$here/../skills/bunker-memory/connector.md" >"$STUB_DIR/files/skills/bunker-memory/connector.md"|--repo example/coord-demo|0|^ok   skills/bunker-memory/connector.md: revision [0-9]+$
+crlf-record|awk '{ printf "%s\r\n", $0 }' "$here/../plugins/bunker/skills/bunker-memory/connector.md" >"$STUB_DIR/files/skills/bunker-memory/connector.md"|--repo example/coord-demo|0|^ok   skills/bunker-memory/connector.md: revision [0-9]+$
 crlf-plugin-empty|export STUB_EMPTY=1; lab '[]'; echo '[]' >"$STUB_DIR/issues.json"; rm -r "$STUB_DIR/files"; coord=$crlf/skills/bunker-memory/scripts/coord|--repo example/coord-demo|1|^fix  skills/bunker-memory/connector.md: missing; --fix adds the plugin's copy \(revision [0-9]+\)$
 ROWS
 # doctor names the actor (--actor, then COORD_ACTOR) and no other cell, not as
@@ -1998,11 +1998,11 @@ if [ "$got" = './BUNKER.md ./skills/bunker-memory/connector.md ' ]; then ok; els
 # in place of an older revision or of a dated one, from bunker 0.26 or older.
 for c in empty connector-old connector-dated; do
   name="doctor $c, connector.md"
-  if cmp -s "$work/doctor-$c/files/skills/bunker-memory/connector.md" "$here/../skills/bunker-memory/connector.md"; then ok; else bad "connector.md is not the plugin's copy"; fi
+  if cmp -s "$work/doctor-$c/files/skills/bunker-memory/connector.md" "$here/../plugins/bunker/skills/bunker-memory/connector.md"; then ok; else bad "connector.md is not the plugin's copy"; fi
 done
 # From a plugin whose files have CRLF line ends, the record gets them with LF.
 name='doctor crlf-plugin-empty, line ends'
-if cmp -s "$work/doctor-crlf-plugin-empty/files/skills/bunker-memory/connector.md" "$here/../skills/bunker-memory/connector.md"; then ok; else bad "connector.md is not the plugin's text with LF line ends"; fi
+if cmp -s "$work/doctor-crlf-plugin-empty/files/skills/bunker-memory/connector.md" "$here/../plugins/bunker/skills/bunker-memory/connector.md"; then ok; else bad "connector.md is not the plugin's text with LF line ends"; fi
 # The commit says what it did: Update when it replaced an older file, Add when
 # there was none, each with the revision it wrote.
 for c in 'connector-old|Update|skills/bunker-memory/connector.md|REV' \
@@ -4468,16 +4468,20 @@ export BUNKER_DB="$STUB_DIR/cache.db"
 # front matter name. The marketplace entry carries the same author as both
 # manifests, so all three name one author.
 name=manifest-parity out=''
-root="$here/.."
+root="$here/../plugins/bunker"
 # A repository created from this template carries no plugin manifests.
 if [ -f "$root/plugin.json" ]; then
 a=$(jq -c '{name, version, description}' "$root/plugin.json")
 b=$(jq -c '{name, version, description}' "$root/.claude-plugin/plugin.json")
-c=$(jq -c '.plugins[0] | {name, version, description}' "$root/.claude-plugin/marketplace.json")
+c=$(jq -c '.plugins[0] | {name, version, description}' "$here/../.claude-plugin/marketplace.json")
 d=$(jq -c '{name, version, description: .extensions["com.openai"].interface.longDescription}' "$root/plugin.json")
 if [ "$a" = "$b" ] && [ "$a" = "$c" ] && [ "$a" = "$d" ]; then ok; else out="$a / $b / $c / $d"; bad "manifests disagree"; fi
-e=$(jq -c .author "$root/plugin.json"); f=$(jq -c .author "$root/.claude-plugin/plugin.json"); g=$(jq -c '.plugins[0].author' "$root/.claude-plugin/marketplace.json")
+e=$(jq -c .author "$root/plugin.json"); f=$(jq -c .author "$root/.claude-plugin/plugin.json"); g=$(jq -c '.plugins[0].author' "$here/../.claude-plugin/marketplace.json")
 if [ "$e" != null ] && [ "$e" = "$f" ] && [ "$e" = "$g" ]; then ok; else out="$e / $f / $g"; bad "author differs between the manifests and the marketplace entry"; fi
+# Codex's overlay carries the name and version too (OpenClaw takes the
+# plugin's id from its name).
+h=$(jq -c '{name, version}' "$root/.codex-plugin/plugin.json"); i=$(jq -c '{name, version}' "$root/plugin.json")
+if [ "$h" = "$i" ]; then ok; else out="$h / $i"; bad "Codex's overlay names another plugin or version"; fi
 fi
 for skill in "$root"/skills/*/SKILL.md; do
   dir=$(basename "$(dirname "$skill")")
@@ -5201,7 +5205,7 @@ done
 out=$("$cfg/bunker/coord" guide changes 0.34.1 2>&1); rc=$?
 rc_is 0; has '^## 0\.34\.2$'; has '^## 0\.34\.3$'; lacks '^## 0\.34\.1$'
 out=$("$cfg/bunker/coord" guide mission 2>&1); rc=$?
-rc_is 0; has '^### Task$'; lacks '^## Glossary$'
+rc_is 0; has '^### Task$'; lacks '^## What it runs'
 out=$(CLAUDECODE=1 "$cfg/bunker/coord" guide write 2>&1)
 has "^With no actor of your own \(your instructions name none\): --actor 'claude-code@$host', on every write\.$"; has "^Write to the human, and every note, in the human's language \(the page's"
 # A COORD_ACTOR a write would refuse is not handed out: the host's is.
@@ -5211,7 +5215,7 @@ for a in codex@t "codex@t' x"; do
 done
 # With no version named, the one the launcher's "(was X)" names: the newest
 # earlier binary, not a half-written one.
-v=$(sed -n 's/^VERSION=//p' "$here/../skills/bunker-memory/scripts/coord")
+v=$(sed -n 's/^VERSION=//p' "$here/../plugins/bunker/skills/bunker-memory/scripts/coord")
 b=$(ls "$BUNKER_DIR/bin/coord-$v-"*); tail=${b##*/coord-"$v"}
 touch "$BUNKER_DIR/bin/coord-0.34.1$tail" && touch "$BUNKER_DIR/bin/coord-0.34.2$tail.tmp"
 out=$("$cfg/bunker/coord" guide changes 2>&1); rc=$?

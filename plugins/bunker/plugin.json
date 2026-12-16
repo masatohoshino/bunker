@@ -1,0 +1,29 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bunker",
+  "version": "0.41.0",
+  "description": "One shared memory for your agents. They keep decisions, Missions and Tasks, and what each session found in one place: a file on this computer, or a private GitHub repository that your phone and other computers reach too. No server and no sign-up.",
+  "author": {
+    "name": "Masato Hoshino",
+    "url": "https://github.com/masatohoshino"
+  },
+  "homepage": "https://github.com/masatohoshino/bunker",
+  "repository": "https://github.com/masatohoshino/bunker",
+  "license": "MIT",
+  "keywords": ["agent-skills", "agent-memory", "github-issues", "multi-agent", "memory"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Bunker",
+        "shortDescription": "One shared memory for your agents",
+        "longDescription": "One shared memory for your agents. They keep decisions, Missions and Tasks, and what each session found in one place: a file on this computer, or a private GitHub repository that your phone and other computers reach too. No server and no sign-up.",
+        "developerName": "Masato Hoshino",
+        "category": "Productivity",
+        "websiteURL": "https://github.com/masatohoshino/bunker",
+        "brandColor": "#2563EB",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}

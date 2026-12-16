@@ -684,7 +684,7 @@ func localDoctor() {
 func recordChecks(p string) {
 	dir := filepath.Dir(p)
 	if err := dirWritable(dir); err != nil {
-		row("ask", "directory "+dir+" cannot be written ("+err.Error()+"): allow it in the agent's sandbox (docs/REFERENCE.md, Sandboxes), set BUNKER_DIR, or, if it is shared with a group, an administrator adds this account to the group and it signs in again")
+		row("ask", "directory "+dir+" cannot be written ("+err.Error()+"): allow it in the agent's sandbox ("+docsURL+"docs/REFERENCE.md#sandboxes), set BUNKER_DIR, or, if it is shared with a group, an administrator adds this account to the group and it signs in again")
 	} else {
 		row("ok", "directory "+dir+" is writable")
 	}

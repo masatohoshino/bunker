@@ -775,7 +775,7 @@ func leadPrint(rec map[string]interface{}, recItems []interface{}, threads map[s
 		warn = append(warn, repoName+" (from "+from+") was renamed or moved to "+moved+": coord will not write through the old name; "+how+moved)
 	}
 	if public {
-		warn = append(warn, repoName+" is public: anyone can read it and add Issues and comments, and coord will not write to it (SECURITY.md)")
+		warn = append(warn, repoName+" is public: anyone can read it and add Issues and comments, and coord will not write to it ("+docsURL+"SECURITY.md)")
 	}
 	if digestClaimsBad {
 		warn = append(warn, "cannot read the Task claims ("+claimPrefix+"): claims are not shown")

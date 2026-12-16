@@ -26,7 +26,7 @@
 5. In the ChatGPT app, make a new project (any name). Use its chats for
    Bunker.
 6. In the phone's browser, open
-   [connector.md](../../skills/bunker-memory/connector.md). If it opens
+   [connector.md](../../plugins/bunker/skills/bunker-memory/connector.md). If it opens
    in the GitHub app, open it in the browser instead: the app copies only
    part of it.
 7. Tap **…** at the right of Preview, Code and Blame, then **Copy** under

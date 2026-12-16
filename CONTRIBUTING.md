@@ -39,7 +39,7 @@ that is how the list grows.
   can come as a pull request directly.
 - A new feature or a change in behavior starts as a Proposal Issue. Open
   the pull request once the Issue is agreed.
-- Changes to the skills, hooks, manifests, `codex/`, `.github/` and
+- Changes to the plugin (`plugins/bunker/`: the skills, hooks, manifests, `codex/` and `claude/`), `.github/` and
   `tools/` are read line by line, because they run with the credentials of
   the person who installed bunker or reach an agent as instructions. Keep
   them small and say why each line changes.

@@ -19,7 +19,7 @@
    back yourself.
 3. Open Settings, Permissions, GitHub: check that neither reads nor
    writes are blocked.
-4. In a browser, open [muse.md](../../skills/bunker-memory/muse.md). If
+4. In a browser, open [muse.md](../../plugins/bunker/skills/bunker-memory/muse.md). If
    it opens in the GitHub app, open it in the browser instead: the app
    copies only part of it.
 5. Choose **Copy raw file**. On a phone, tap **…** at the right of
@@ -31,7 +31,7 @@
    GitHub here, do not approve it.
 8. If Muse says it could not read `connector.md`, ask an agent that runs
    `coord` to `Repair Bunker memory`. With no such agent, copy
-   [connector.md](../../skills/bunker-memory/connector.md) the same way
+   [connector.md](../../plugins/bunker/skills/bunker-memory/connector.md) the same way
    as `muse.md`.
 9. If you copied `connector.md`, paste it in the same chat and send.
 

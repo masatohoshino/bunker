@@ -17,7 +17,7 @@
 3. GitHub をすでに ChatGPT につないでいるなら、手順 3 と 4 は飛ばします。https://github.com/settings/installations を開き、ChatGPT の行の **Configure** で `bunker-memory` を加えて **Save** をタップし、手順 5 へ進みます。そうでなければ、ChatGPT アプリで、設定 → プラグイン → GitHub を開き、接続します。
 4. GitHub の画面で **Only select repositories** を選び、`bunker-memory` を選んで、画面下のボタンをタップします。
 5. ChatGPT アプリで、新しいプロジェクトを作ります（名前は自由です）。bunker は、このプロジェクトのチャットで使います。
-6. スマホのブラウザで、[connector.md](../../skills/bunker-memory/connector.md) を開きます。GitHub アプリで開いたら、ブラウザで開き直します。アプリでは一部しかコピーできません。
+6. スマホのブラウザで、[connector.md](../../plugins/bunker/skills/bunker-memory/connector.md) を開きます。GitHub アプリで開いたら、ブラウザで開き直します。アプリでは一部しかコピーできません。
 7. Preview・Code・Blame の右の **…** をタップし、「Raw file content」の **Copy** をタップします。
 8. プロジェクトの画面の右上のメニューから「指示を編集」を開き、コピーした内容を貼ります。
 

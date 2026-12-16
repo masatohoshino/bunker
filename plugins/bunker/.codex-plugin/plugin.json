@@ -1,0 +1,23 @@
+{
+  "name": "bunker",
+  "version": "0.41.0",
+  "mcpServers": {
+    "bunker": {
+      "command": "./skills/bunker-memory/scripts/coord",
+      "args": [
+        "mcp"
+      ],
+      "env_vars": [
+        "BUNKER_DB",
+        "BUNKER_DIR",
+        "COORD_REPO",
+        "XDG_DATA_HOME",
+        "LOCALAPPDATA",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_CONFIG_DIR",
+        "GH_HOST"
+      ]
+    }
+  }
+}

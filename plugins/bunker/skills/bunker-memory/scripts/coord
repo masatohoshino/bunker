@@ -1,0 +1,345 @@
+#!/usr/bin/env bash
+# coord: the launcher of the helper for the Run comment schema v1
+# (docs/OPERATE.md §9). The helper is a Go program (cmd/coord): it reaches
+# GitHub through gh, keeps a cache of the record it can always rebuild from
+# GitHub (a SQLite file in <dir>), and writes only what the caller explicitly
+# asks it to. This script runs the binary built for this platform and plugin
+# version from <dir>/bin/, and on first use fetches it from the bunker release
+# of that version (with gh, else or when gh cannot, with curl from the
+# release's public URL),
+# checked against the release's SHA256SUMS. <dir> is BUNKER_DIR, else the
+# bunker data directory of the platform.
+set -euo pipefail
+# claude/setup names its plugin so to coord's program on Windows, running it
+# itself; no command run by this path is setup, whatever the environment says.
+unset BUNKER_CLAUDE_SETUP
+
+VERSION=0.41.0
+RELEASE_REPO=masatohoshino/bunker
+
+fail() { # cause
+  printf 'coord: %s\n' "$1" >&2
+  printf '      Run the same command again once that is fixed: a record on this machine, kept or being\n' >&2
+  printf '      set up, waits for it. Meanwhile a record on GitHub can be read and written by hand with\n' >&2
+  printf '      plain gh: follow connector.md beside the bunker-memory skill.\n' >&2
+  unmake
+  exit 2
+}
+
+# A run that installs nothing removes its download folder and the folders
+# it made for bin/ (made lists each one it created, deepest first), so a
+# refusal leaves no folder.
+nl=$'\n' tmp='' made=''
+unmake() {
+  [ -z "$tmp" ] || rm -rf "$tmp"
+  local d
+  while IFS= read -r d; do
+    [ -z "$d" ] || rmdir "$d" 2>/dev/null || break
+  done <<EOF
+$made
+EOF
+}
+
+# mkbin makes $dir/bin one missing level at a time, shallowest first, and
+# records each folder it created; a level that exists once its parent does
+# (new/../old) is not one.
+mkbin() {
+  local p=$dir/bin todo='' q err
+  while [ ! -d "$p" ]; do
+    todo="$p$nl$todo"
+    [ "${p%/*}" != "$p" ] && [ -n "${p%/*}" ] || break
+    p=${p%/*}
+  done
+  while IFS= read -r q; do
+    [ -z "$q" ] || [ -d "$q" ] && continue
+    if err=$(mkdir "$q" 2>&1); then
+      made="$q$nl$made"
+    elif [ ! -d "$q" ]; then
+      printf '%s\n' "$err" >&2
+      return 1
+    fi
+  done <<EOF
+$todo
+EOF
+}
+
+# Codex runs a command its rules do not allow inside its sandbox, where this
+# cannot write <dir>; it sets CODEX_THREAD_ID for every command, and in the
+# sandbox CODEX_SANDBOX (macOS) or CODEX_SANDBOX_NETWORK_DISABLED (left out
+# where the sandbox has network), so with the thread id alone it cannot tell
+# the sandbox from <dir> itself. bunker's Codex rules name the launcher in
+# the bunker folder of Codex's home (coord.ps1 on Windows) and match no
+# other path, nor a command line that is not that path alone and unquoted,
+# so another folder or copy is no way around it. A <dir> this can write is
+# not that sandbox. With no rules file yet (a first run), setup writes them;
+# setup run again also repairs, but repair makes no record.
+fail_here() { # cause, what fixes it outside Codex's sandbox
+  local mark=${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-} ran='Codex ran it in its sandbox' home l p line=Repair why='name another version of bunker'
+  [ -n "${CODEX_THREAD_ID:-}$mark" ] || fail "$1; $2"
+  [ -n "$mark" ] || ran='Codex may have run it in its sandbox'
+  home=${CODEX_HOME:-$HOME/.codex}
+  case $home in [A-Za-z]:[\\/]*) ! command -v cygpath >/dev/null || home=$(cygpath -u "$home") ;; esac
+  l=$home/bunker/coord p=$l
+  [ "$os" != windows ] || { l=$l.ps1 p=$(cygpath -m "$l"); }
+  [ -f "$home/rules/bunker.rules" ] || line='Set up' why='are not written yet'
+  if [ -f "$l" ]; then
+    printf 'coord: %s: %s. If the command was not %s\n' "$1" "$ran" "$p" >&2
+    printf '      alone and unquoted (no quotes, cd, ;, &&, | or 2>&1), run it again so.\n' >&2
+    printf '      Otherwise bunker'\''s Codex rules %s:\n' "$why" >&2
+  else
+    printf 'coord: %s: %s, and bunker'\''s Codex launcher %s is missing:\n' "$1" "$ran" "$p" >&2
+    printf '      bunker'\''s codex/setup, run outside the sandbox (Codex asks you to approve it), writes it.\n' >&2
+  fi
+  printf '      Type "%s Bunker memory", then quit Codex and start it again.\n' "$line" >&2
+  printf '      Run nothing in its place, from another folder or a copy.\n' >&2
+  [ -n "$mark" ] || printf '      If it already ran by that launcher with current rules, that is not the sandbox: %s.\n' "$2" >&2
+  unmake
+  exit 2
+}
+
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  MINGW* | MSYS* | CYGWIN*) os=windows ;;
+  *) fail "no coord binary is built for $(uname -s); bunker releases one for Linux, macOS and Windows" ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  arm64 | aarch64) arch=arm64 ;;
+  *) fail "no coord binary is built for $(uname -m); bunker releases one for amd64 and arm64" ;;
+esac
+exe=''
+[ "$os" != windows ] || exe=.exe
+
+if [ -n "${BUNKER_DIR:-}" ]; then
+  dir=$BUNKER_DIR
+else
+  case "$os" in
+    linux) dir=${XDG_DATA_HOME:-$HOME/.local/share}/bunker ;;
+    darwin) dir="$HOME/Library/Application Support/bunker" ;;
+    windows)
+      [ -n "${LOCALAPPDATA:-}" ] || fail "LOCALAPPDATA is not set; set BUNKER_DIR to a directory you can write"
+      dir="$(cygpath -u "$LOCALAPPDATA")/bunker"
+      ;;
+  esac
+fi
+# Behind bunker's Claude Code launchers the program comes from the bunker
+# folder setup checked and wrote into them, whatever BUNKER_DIR says.
+[ -z "${COORD_INLINE_ONLY:-}" ] || [ -z "${COORD_FIXED_DIR:-}" ] || dir=$COORD_FIXED_DIR
+# Git Bash takes C:\x and C:/x as given; in /c/x form each level can be
+# made and removed apart. A trailing slash would make one level two.
+case "$os:$dir" in windows:*\\* | windows:[A-Za-z]:*) dir=$(cygpath -u "$dir") ;; esac
+while [ "${dir%/}" != "$dir" ] && [ "${dir%/}" != "" ]; do dir=${dir%/}; done
+# Inline-only, the folder of the binary it runs is never one relative to the
+# current folder, which a project could fill; the refusal names only that,
+# since the record and the plugin's own launcher are untouched.
+case ${COORD_INLINE_ONLY:+x}:$dir in
+  x:/*) ;;
+  x:*)
+    printf 'coord: the bunker folder %s is not an absolute path (BUNKER_DIR or XDG_DATA_HOME): set it to one\n' "$dir" >&2 || :
+    exit 2
+    ;;
+esac
+nodir="set BUNKER_DIR to a directory you can write, or, if $dir is shared with a group, an administrator adds this account to the group and it signs in again"
+asset=coord-$os-$arch$exe
+bin=$dir/bin/coord-$VERSION-$os-$arch$exe
+# Each run marks its version used (bin/.used-<version>-<os>-<arch>), so a
+# download can tell an older binary no host on this computer has run for 14
+# days. The binaries' own times are left alone: the fallback below and the
+# "new on this computer" line read them. In a data directory shared with a
+# group (setgid, group rwx), a mark is the group's to renew too, so a
+# version another member runs is not taken for unused.
+gmark=''
+[ ! -g "$dir" ] || [ -z "$(find -H "$dir" -prune -perm -2070 2>/dev/null)" ] || gmark=1
+mark() { touch "$1" 2>/dev/null || return 0; [ -z "$gmark" ] || chmod g+w "$1" 2>/dev/null || :; }
+used() { mark "$dir/bin/.used-$1-$os-$arch"; }
+
+# A download that fails (no network, gh signed out) falls back to the newest
+# binary an earlier version left here, so an update never stops the work;
+# not under bunker's Claude Code launchers (COORD_INLINE_ONLY), since an
+# older binary would not keep to their inline-only mode.
+fetch_fail() { # cause, then the command's arguments
+  local cause=$1
+  shift
+  [ -z "${COORD_INLINE_ONLY:-}" ] || fail "$cause"
+  local f old=''
+  for f in "$dir"/bin/coord-*-"$os-$arch$exe"; do
+    [ -x "$f" ] || continue
+    [ -n "$old" ] && [ ! "$f" -nt "$old" ] || old=$f
+  done
+  [ -n "$old" ] || fail "$cause"
+  printf 'coord: %s; running %s until then (coord guide and --body-line need %s)\n' "$cause" "${old##*/}" "$VERSION" >&2
+  local v=${old##*/coord-}
+  used "${v%-"$os-$arch$exe"}"
+  # Before 0.34.0 coord took the hosts' session lists only as files. The
+  # lead's scripts put --host-sessions last: only that one is handed over
+  # so, never the text of an option that takes free text.
+  local n=$# prev='' text=' --body --body-line --title --reason --decided-by --name --key --section --next --source --label '
+  [ "$n" -lt 2 ] || prev=${*:n-1:1}
+  if [ "${!#}" != --host-sessions ] || [ "${text#* "$prev" }" != "$text" ]; then
+    COORD_LAUNCHER=${BASH_SOURCE[0]} exec "$old" "$@"
+  fi
+  sess=$(mktemp -d) || fail "cannot make a folder for the session lists"
+  trap 'rm -rf "$sess"' EXIT
+  set -- "${@:1:n-1}"
+  if command -v claude >/dev/null 2>&1; then
+    claude agents --json >"$sess/claude" 2>/dev/null || : >"$sess/claude"
+    set -- "$@" --claude-sessions "$sess/claude"
+  fi
+  if [ "${1:-}" = lead-digest ] && command -v openclaw >/dev/null 2>&1; then
+    openclaw sessions --all-agents --json --limit all >"$sess/openclaw" 2>/dev/null || : >"$sess/openclaw"
+    set -- "$@" --openclaw-sessions "$sess/openclaw"
+  fi
+  COORD_LAUNCHER=${BASH_SOURCE[0]} "$old" "$@"
+  exit
+}
+
+# COORD_NO_DOWNLOAD set runs only the binary this version already has here:
+# a hook runs coord so, with no network and no wait. Codex starts the MCP
+# server so too (mcp.json), and after an update the server gets this
+# version's binary for the next session: on Windows it downloads first,
+# since Codex ends whatever the server leaves behind (a job object); else
+# a download in a process group of its own outlives the session. It ends
+# after 300 seconds, when a download of one binary has stalled; the next
+# start tries again.
+[ "${1:-}:$os" != mcp:windows ] || COORD_NO_DOWNLOAD=''
+if [ ! -x "$bin" ] && [ -n "${COORD_NO_DOWNLOAD:-}" ]; then
+  [ "${1:-}" != mcp ] || (set -m
+    COORD_NO_DOWNLOAD='' "${BASH_SOURCE[0]}" version </dev/null >/dev/null 2>&1 &
+    p=$!
+    { sleep 300; kill -TERM -- "-$p"; } </dev/null >/dev/null 2>&1 &)
+  printf 'coord: %s is not on this computer yet, and COORD_NO_DOWNLOAD is set; the next coord command without it downloads it\n' "${bin##*/}" >&2
+  exit 2
+fi
+if [ ! -x "$bin" ]; then
+  command -v gh >/dev/null || command -v curl >/dev/null ||
+    fetch_fail "gh or curl is required to fetch coord $VERSION" "$@"
+  # bin/ is this account's alone, or its group's where coord init --local
+  # --shared-group G made the data directory the group's (setgid, group rwx):
+  # setgid too, which macOS does not pass on to a new folder. A bin/ there
+  # that this account cannot write is its owner's to share.
+  mask=077
+  [ ! -g "$dir" ] || [ -z "$(find -H "$dir" -prune -perm -2070)" ] || mask=007
+  if [ ! -d "$dir/bin" ]; then
+    um=$(umask)
+    umask "$mask"
+    mkbin || { umask "$um"; fail_here "cannot create $dir/bin" "$nodir"; }
+    umask "$um"
+    [ "$mask" = 077 ] || chmod g+s "$dir/bin" 2>/dev/null || true
+  fi
+  tmp=$(mktemp -d "$dir/bin/.fetch.XXXXXX" 2>/dev/null) || {
+    share="the owner of $dir/bin runs coord doctor --fix, which shares it with the group"
+    [ "$mask" = 077 ] || [ -n "${CODEX_THREAD_ID:-}${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}" ] ||
+      fail "cannot write in $dir/bin of a folder shared with a group: $share"
+    [ "$mask" = 077 ] || fail_here "cannot write in $dir/bin of a folder shared with a group" "$share"
+    fail_here "cannot write in $dir/bin" "$nodir"
+  }
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 143' TERM
+  # gh first, then curl from the release's public URL: a gh that cannot
+  # download (signed out, say) leaves it to curl. Both reach github.com,
+  # whatever host GH_HOST names for a record elsewhere.
+  got='' why='' hint=''
+  if command -v gh >/dev/null; then
+    hint=' and gh auth status'
+    if err=$(gh release download "v$VERSION" --repo "github.com/$RELEASE_REPO" --pattern "$asset" --pattern SHA256SUMS --dir "$tmp" 2>&1); then
+      got=1
+    else
+      why=${err##*"$nl"}
+    fi
+  fi
+  if [ -z "$got" ] && command -v curl >/dev/null; then
+    rm -f "$tmp/$asset" "$tmp/SHA256SUMS"
+    got=1
+    for f in "$asset" SHA256SUMS; do
+      url=https://github.com/$RELEASE_REPO/releases/download/v$VERSION/$f
+      if ! err=$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 -o "$tmp/$f" "$url" 2>&1); then
+        got='' why="${why:+$why; }$url: ${err##*"$nl"}"
+        break
+      fi
+    done
+  fi
+  if [ -z "$got" ]; then
+    unmake
+    # The last try's answer: a file of the release GitHub does not show
+    # (the release or the file missing, or private to an account not
+    # signed in) is no network failure.
+    case ${why##*; } in
+      *'error: 40'[134]* | *'HTTP 40'[134]* | *'release not found'*)
+        next="check that https://github.com/$RELEASE_REPO/releases/tag/v$VERSION lists $asset and SHA256SUMS" ;;
+      *) next="check the network$hint" ;;
+    esac
+    fetch_fail "cannot download $asset of release v$VERSION from $RELEASE_REPO ($why); $next" "$@"
+  fi
+  [ -f "$tmp/SHA256SUMS" ] || fail "release v$VERSION has no SHA256SUMS; the release is incomplete, so report it to its maintainer"
+  [ -f "$tmp/$asset" ] || fail "release v$VERSION has no $asset; the release is incomplete, so report it to its maintainer"
+  want=$(LC_ALL=C awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' "$tmp/SHA256SUMS")
+  [ -n "$want" ] || fail "SHA256SUMS of release v$VERSION lists no $asset; the release is incomplete, so report it to its maintainer"
+  # The plugin carries its own release's sums beside this script
+  # (coord.sha256, which tools/build-coord writes), so the binary is also
+  # checked against a sum that came with the plugin, not only one from the
+  # release that holds the binary. A file for another version, as in a
+  # checkout between releases, is not used.
+  sums=${BASH_SOURCE[0]%/*}/coord.sha256
+  if [ -f "$sums" ] && [ "$(sed -n 1p "$sums")" = "# coord $VERSION" ]; then
+    mine=$(LC_ALL=C awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' "$sums")
+    [ "$mine" = "$want" ] || fail "SHA256SUMS of release v$VERSION gives $want for $asset, but the plugin's coord.sha256 gives ${mine:-none}: the release is not the one this plugin was built with, so report it to its maintainer; nothing was installed"
+  fi
+  if command -v sha256sum >/dev/null; then have=$(sha256sum <"$tmp/$asset"); else have=$(shasum -a 256 <"$tmp/$asset"); fi
+  have=${have%% *}
+  [ "$have" = "$want" ] || fail "$asset of release v$VERSION hashes to $have, not $want as SHA256SUMS says, so the release is wrong: report it to its maintainer; nothing was installed"
+  chmod 755 "$tmp/$asset"
+  # An earlier version's binary here means bunker was updated: say so once,
+  # so the agent runs the maintenance check that reads what changed. This
+  # version's, from another first run meanwhile, is no earlier one.
+  old=''
+  for f in "$dir"/bin/coord-*-"$os-$arch$exe"; do
+    if [ -x "$f" ] && [ "$f" != "$bin" ] && { [ -z "$old" ] || [ "$f" -nt "$old" ]; }; then old=$f; fi
+  done
+  mv -f "$tmp/$asset" "$bin"
+  rm -rf "$tmp"
+  trap - EXIT
+  # Only now, at a download: an older binary whose mark is more than 14 days
+  # old is one no host here has run since (Claude Code keeps a replaced
+  # version's folder 14 days), so it goes, with its mark. A binary with no
+  # mark predates the marks: it gets one now, so it goes 14 days later (a
+  # host still on such a version, which marks nothing, then downloads it
+  # again). On Windows, Git Bash's rm removes a binary even while it runs
+  # (Windows itself refuses): the running program goes on, and a later run
+  # of that version downloads it again.
+  for f in "$dir"/bin/coord-*-"$os-$arch$exe"; do
+    [ "$f" != "$bin" ] && [ -f "$f" ] || continue
+    v=${f##*/coord-}
+    m=$dir/bin/.used-${v%-"$os-$arch$exe"}-$os-$arch
+    [ -e "$m" ] || { mark "$m"; continue; }
+    [ -n "$(find "$m" -prune -mtime +14 2>/dev/null)" ] || continue
+    rm -f "$f" "$m" 2>/dev/null || :
+  done
+  if [ -n "$old" ]; then
+    old=${old##*/coord-}
+    printf 'coord: bunker %s is new on this computer (was %s); check Bunker memory once (the bunker-maintenance skill'\''s Check) to read what changed\n' "$VERSION" "${old%-"$os-$arch$exe"}" >&2
+  fi
+fi
+# Behind bunker's Claude Code launchers the binary and its folder pass
+# their test (claude/launcher's ours): this account's alone, so a
+# BUNKER_DIR an agent can write names no code the human's rules run.
+if [ -n "${COORD_INLINE_ONLY:-}" ]; then
+  g=(-o -perm -020)
+  case $(getent group "$(id -g)" 2>/dev/null) in
+    *:*:*: | *:*:*:"$(id -un)") g=(-o -perm -020 ! -group "$(id -g)") ;;
+  esac
+  for p in "$dir/bin" "$bin"; do
+    [ ! -L "$p" ] && [ -O "$p" ] && [ -z "$(find "$p" -prune \( -perm -002 "${g[@]}" \))" ] ||
+      { printf "coord: %s is a link, or another account can change it (as in a bunker folder shared with a group), so bunker's launchers do not run it; nothing run: run the command by the plugin's own launcher, %s\n" "$p" "${BASH_SOURCE[0]}" >&2 || :
+        exit 2
+      }
+  done
+fi
+# Git Bash rewrites an argument that looks like a POSIX path (/x, a=/x,
+# /a:/b) when it starts a Windows program, text too: the helper gets every
+# argument as written, and turns the ones that name a file or folder into
+# Windows paths itself. Only here: gh above needs its folder converted, and
+# an earlier version's helper, run when a download fails, converts nothing.
+[ "$os" != windows ] || export MSYS2_ARG_CONV_EXCL='*'
+used "$VERSION"
+COORD_LAUNCHER=${BASH_SOURCE[0]} exec "$bin" "$@"

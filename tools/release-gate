@@ -1,0 +1,344 @@
+#!/usr/bin/env bash
+# release-gate: installs one commit's public tree in each host the way a
+# person does, and checks what the installed copy gives, before a release.
+#
+#   tools/release-gate [--skip HOST]... [--claude CMD] [--codex CMD]
+#                      [--openclaw CMD] [--keep] [REF]
+#
+# For REF (default HEAD) it builds the public tree with tools/snapshot,
+# builds coord for this computer from it into each scratch bunker folder
+# (so no launcher downloads; when the tree carries coord.sha256 of its
+# version, as a release does, that coord must hash as it says), and serves the tree's one commit as a git
+# repository on 127.0.0.1; a scratch git configuration points
+# https://github.com/<owner>/ (the launcher's RELEASE_REPO) there and every
+# other GitHub URL at a closed port. Then, in a scratch configuration of
+# each host (claude, codex, openclaw; CMD is its command, default the one on
+# PATH), it adds the marketplace <owner>/<name>, installs bunker, and checks
+# the installed copy: the launcher's VERSION and the manifests' versions are
+# the tree's, and it holds the tree's plugin folder byte for byte (a file
+# the host adds is listed; a .git fails). From the copy, with a new local
+# record: coord guide mission and coord guide changes <previous version>
+# print the plugin's README and CHANGELOG sections; the SessionStart hook,
+# run as hooks/hooks.json says, prints the one start line; coord doctor
+# --fix leaves the record all ok, and gives a record on GitHub (the tree's
+# stub gh) the copy's connector.md; coord mcp, started as mcp.json says,
+# answers initialize with its line and tools/list with the one tool find.
+#
+# No real gh, curl or ssh runs (stubs that fail stand first on PATH), no
+# model is called, and nothing outside the scratch folder is written but
+# Go's build cache. One line per check, a summary per host, exit 1 on any
+# failure; a host whose command is not found fails unless --skip names it.
+# --keep keeps the scratch folder and says where.
+#
+# git, jq, python3 and openssl (the git server) and GO as for tools/build-coord. Bash 3.2.
+# shellcheck disable=SC2329 # check runs the functions below by name
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+die() {
+  printf 'release-gate: %s\n' "$*" >&2
+  exit 2
+}
+# shellcheck disable=SC2034 # cmd_<host> is read by eval
+hosts='claude codex openclaw' skip=' ' ref=HEAD keep='' cmd_claude=claude cmd_codex=codex cmd_openclaw=openclaw
+while [ $# -gt 0 ]; do
+  case $1 in
+    --skip) skip="$skip${2:?} " && shift ;;
+    --claude | --codex | --openclaw) eval "cmd_${1#--}=\${2:?}" && shift ;;
+    --keep) keep=1 ;;
+    -*) die "usage: tools/release-gate [--skip HOST]... [--claude CMD] [--codex CMD] [--openclaw CMD] [--keep] [REF]" ;;
+    *) ref=$1 ;;
+  esac
+  shift
+done
+
+umask 022
+s=$(mktemp -d)
+s=$(cd "$s" && pwd -P)
+server=''
+finish() {
+  # Reaped here, bash 3.2 does not report the killed server with its whole
+  # command text after the summary.
+  [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; } || :
+  if [ -n "$keep" ]; then echo "release-gate: kept $s"; else rm -rf "$s"; fi
+}
+trap finish EXIT
+
+# The tree, and coord built from it.
+"$root/tools/snapshot" "$s/tree" "$ref" >"$s/snapshot.log" 2>&1 || { cat "$s/snapshot.log" >&2; die "tools/snapshot failed"; }
+tail -1 "$s/snapshot.log"
+tree=$s/tree plugin=$s/tree/plugins/bunker
+launcher=skills/bunker-memory/scripts/coord
+version=$(sed -n 's/^VERSION=//p' "$plugin/$launcher")
+repo=$(sed -n 's/^RELEASE_REPO=//p' "$plugin/$launcher")
+BUNKER_DIR=$s/build "$tree/tools/build-coord" --install || die "cannot build coord"
+binary=$(ls "$s"/build/bin/coord-"$version"-*)
+
+# Every host resolved before the stubs shadow its name.
+for h in $hosts; do
+  eval "c=\$cmd_$h"
+  c=$(command -v "$c" 2>/dev/null) || c=''
+  eval "cmd_$h=\$c"
+done
+mkdir -p "$s/stub"
+for c in gh curl ssh claude codex openclaw; do
+  printf '#!/bin/sh\necho "release-gate: %s is a stub here" >&2\nexit 1\n' "$c" >"$s/stub/$c"
+  chmod +x "$s/stub/$c"
+done
+export PATH="$s/stub:$PATH"
+
+# The git server: smart HTTP over git http-backend, on a port of its own,
+# over TLS with a certificate made for it, as GitHub serves.
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 \
+  -keyout "$s/key.pem" -out "$s/cert.pem" 2>"$s/openssl.log" || die "openssl: $(cat "$s/openssl.log")"
+git clone -q --bare --no-local "$tree" "$s/srv/${repo#*/}.git"
+ln -s "${repo#*/}.git" "$s/srv/${repo#*/}"
+python3 -I -c '
+import http.server, os, ssl, subprocess, sys
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def go(self):
+        path, _, query = self.path.partition("?")
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        env = dict(os.environ, GIT_PROJECT_ROOT=sys.argv[1], GIT_HTTP_EXPORT_ALL="1", PATH_INFO=path,
+                   QUERY_STRING=query, REQUEST_METHOD=self.command, CONTENT_LENGTH=str(len(body)),
+                   CONTENT_TYPE=self.headers.get("Content-Type", ""), GIT_PROTOCOL=self.headers.get("Git-Protocol", ""),
+                   HTTP_CONTENT_ENCODING=self.headers.get("Content-Encoding", ""))
+        out = subprocess.run(["git", "http-backend"], input=body, env=env, capture_output=True).stdout
+        head, sep, rest = out.partition(b"\r\n\r\n")
+        if not sep:
+            head, sep, rest = out.partition(b"\n\n")
+        status, hdrs = 200, []
+        for line in head.decode("latin1").splitlines():
+            k, _, v = line.partition(":")
+            if k.lower() == "status":
+                status = int(v.split()[0])
+            elif k and k.lower() != "content-length":
+                hdrs.append((k, v.strip()))
+        self.send_response(status)
+        for k, v in hdrs:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(rest)))
+        self.end_headers()
+        self.wfile.write(rest)
+    do_GET = do_POST = go
+    def log_message(self, *a):
+        pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[3], sys.argv[4])
+srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+open(sys.argv[2] + ".tmp", "w").write(str(srv.server_address[1]))
+os.rename(sys.argv[2] + ".tmp", sys.argv[2])
+srv.serve_forever()
+' "$s/srv" "$s/port" "$s/cert.pem" "$s/key.pem" 2>"$s/server.log" &
+server=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  if [ -s "$s/port" ]; then break; fi
+  sleep 0.5
+done
+[ -s "$s/port" ] || die "the git server did not start: $(cat "$s/server.log")"
+cat >"$s/gitconfig" <<EOF
+[url "https://127.0.0.1:$(cat "$s/port")/"]
+	insteadOf = https://github.com/${repo%%/*}/
+[url "https://127.0.0.1:9/"]
+	insteadOf = https://github.com/
+	insteadOf = git@github.com:
+	insteadOf = ssh://git@github.com/
+[http]
+	sslCAInfo = $s/cert.pem
+[user]
+	name = release-gate
+	email = release-gate@example.invalid
+EOF
+
+pass=0 fail=0 n=0
+# check WHAT COMMAND...: one line, ok when the command succeeds; a failure
+# shows the command's output.
+check() {
+  local what=$1 out
+  shift
+  n=$((n + 1))
+  out=$s/out.$n
+  if "$@" >"$out" 2>&1; then
+    printf 'ok   %s\n' "$what"
+    pass=$((pass + 1))
+  else
+    printf 'FAIL %s\n' "$what"
+    sed 's/^/       /' "$out" | head -20
+    fail=$((fail + 1))
+  fi
+  echo "$pass $fail" >"$s/counts"
+}
+to() { # FILE COMMAND...: the command's output into FILE
+  local f=$1
+  shift
+  "$@" >"$f"
+}
+# section HEADING: the lines from HEADING up to the next heading of its
+# level or higher, from stdin.
+section() { awk -v h="$1" -v l="${1%% *}" '$0 == h { on = 1; print; next } on && index($0, "#") == 1 && length($1) <= length(l) && $1 ~ /^#+$/ { exit } on'; }
+same_section() { # heading file output: the output holds the file's section (coord adds lines after it)
+  local want got
+  want=$(section "$1" <"$2")
+  got=$(section "$1" <"$3" | head -n $(($(printf '%s\n' "$want" | wc -l))))
+  [ -n "$want" ] && [ "$want" = "$got" ] || { echo "want $1 from $2 as in the tree; got:"; head -5 "$3"; return 1; }
+}
+same_files() { # the tree's plugin folder and the copy: byte for byte, executable bits kept
+  local f bad=0
+  while IFS= read -r f; do
+    if [ ! -f "$2/$f" ]; then
+      echo "missing $f" && bad=1
+    elif ! cmp -s "$1/$f" "$2/$f" || { [ -x "$1/$f" ] && [ ! -x "$2/$f" ]; }; then
+      echo "differs $f" && bad=1
+    fi
+  done < <(cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+  while IFS= read -r f; do
+    [ -f "$1/$f" ] || echo "added by the host: $f"
+    case $f in .git/*) bad=1 ;; esac
+  done < <(cd "$2" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+  [ "$bad" = 0 ]
+}
+versions() { # copy
+  local v
+  [ "$(sed -n 's/^VERSION=//p' "$1/$launcher")" = "$version" ] || { echo "launcher VERSION is not $version"; return 1; }
+  for m in plugin.json .claude-plugin/plugin.json .codex-plugin/plugin.json; do
+    v=$(jq -r .version "$1/$m") && [ "$v" = "$version" ] || { echo "$m says $v"; return 1; }
+  done
+}
+hook() { # copy: hooks.json's SessionStart command prints one start line, exit 0
+  local c
+  c=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$1/hooks/hooks.json")
+  printf '%s' '{"session_id":"s","transcript_path":"/nonexistent","source":"startup"}' |
+    CLAUDE_PLUGIN_ROOT=$1 bash -c "$c" >"$s/hook.out" || { echo "exit $?"; return 1; }
+  cat "$s/hook.out"
+  [ $(($(wc -l <"$s/hook.out"))) = 1 ] && [ $(($(wc -c <"$s/hook.out"))) -lt 700 ] && grep -q '^Bunker memory' "$s/hook.out"
+}
+doctor_local() { # copy
+  "$1/$launcher" doctor --fix && "$1/$launcher" doctor | tee "$s/doctor.out" && grep -qx '# all ok' "$s/doctor.out"
+}
+doctor_github() { # copy: a new repository, through the tree's stub gh
+  local d=$s/$h/stub-gh
+  mkdir -p "$d" && cp "$tree/tests/fixtures/"* "$d/" && rm -rf "$d/files"
+  echo '[]' >"$d/labels.json" && echo '[]' >"$d/issues.json"
+  PATH="$tree/tests/stub:$PATH" STUB_DIR=$d STUB_EMPTY=1 BUNKER_DB=$d/cache.db BUNKER_SYNC_REUSE=0 \
+    "$1/$launcher" doctor --fix --repo example/coord-demo
+  cmp "$1/skills/bunker-memory/connector.md" "$d/files/skills/bunker-memory/connector.md"
+}
+mcp() { # copy: started as mcp.json says
+  local c e a
+  c=$(jq -r '.mcpServers.bunker.command' "$1/mcp.json")
+  e=$(jq -r '.mcpServers.bunker.env // {} | to_entries[] | "\(.key)=\(.value)"' "$1/mcp.json")
+  a=$(jq -r '.mcpServers.bunker.args[]' "$1/mcp.json")
+  # shellcheck disable=SC2086 # the names, values and arguments have no spaces
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-gate","version":"1"}}}' \
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' |
+    (cd "$1" && env $e "$c" $a) >"$s/mcp.out"
+  cat "$s/mcp.out"
+  jq -se '(map(select(.id == 1))[0].result.instructions | length > 0 and length <= 250)
+    and (map(select(.id == 2))[0].result.tools | map(.name)) == ["find"]' "$s/mcp.out" >/dev/null
+}
+
+# sums_match SUMS ASSET BINARY: the binary hashes as SUMS says for ASSET.
+sums_match() {
+  local want have
+  want=$(LC_ALL=C awk -v a="$2" '$2 == a || $2 == "*" a { print $1; exit }' "$1")
+  if command -v sha256sum >/dev/null; then have=$(sha256sum <"$3"); else have=$(shasum -a 256 <"$3"); fi
+  have=${have%% *}
+  [ -n "$want" ] && [ "$want" = "$have" ] && return
+  echo "$2: coord.sha256 says ${want:-nothing}, the coord built here with $("${GO:-go}" env GOVERSION) hashes to $have"
+  return 1
+}
+
+previous=$(sed -n 's/^## \([0-9][0-9.]*\)$/\1/p' "$plugin/CHANGELOG.md" | grep -vx "$version" | head -1)
+summary=''
+# A tree that carries coord.sha256 of its version (a release) names the
+# bytes coord built here has: the build is reproducible, so a difference is
+# another source or another Go than the release's.
+sums=$plugin/skills/bunker-memory/scripts/coord.sha256
+if [ -f "$sums" ] && [ "$(sed -n 1p "$sums")" = "# coord $version" ]; then
+  check "coord built here hashes as coord.sha256 says ($(sed -n 2p "$sums" | sed 's/^# //'))" \
+    sums_match "$sums" "coord-${binary##*/coord-"$version"-}" "$binary"
+  read -r pass fail <"$s/counts"
+  summary="coord.sha256: $pass ok, $fail FAIL
+"
+else
+  echo "info the tree carries no coord.sha256 of $version; a release does"
+fi
+for h in $hosts; do
+  case $skip in *" $h "*)
+    echo "== $h: skipped"
+    continue
+    ;;
+  esac
+  eval "c=\$cmd_$h"
+  p0=$pass f0=$fail
+  echo "$pass $fail" >"$s/counts"
+  d=$s/$h
+  mkdir -p "$d/home" "$d/gh" "$d/tmp" "$d/bunker/bin"
+  cp "$binary" "$d/bunker/bin/"
+  (
+    export HOME=$d/home CLAUDE_CONFIG_DIR=$d/claude CODEX_HOME=$d/codex OPENCLAW_STATE_DIR=$d/openclaw TMPDIR=$d/tmp
+    export XDG_CONFIG_HOME=$d/xdg/config XDG_DATA_HOME=$d/xdg/data XDG_CACHE_HOME=$d/xdg/cache XDG_STATE_HOME=$d/xdg/state
+    export GH_CONFIG_DIR=$d/gh BUNKER_DIR=$d/bunker BUNKER_DB=$d/bunker/record.db GIT_CONFIG_GLOBAL=$s/gitconfig GIT_CONFIG_NOSYSTEM=1
+    export DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+    unset GH_TOKEN GITHUB_TOKEN GH_HOST OPENAI_API_KEY ANTHROPIC_API_KEY CODEX_API_KEY CLAUDE_CODE_OAUTH_TOKEN OPENCLAW_GATEWAY_TOKEN \
+      CLAUDECODE CLAUDE_PLUGIN_ROOT CLAUDE_CODE_PLUGIN_CACHE_DIR CODEX_THREAD_ID CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED \
+      COORD_REPO COORD_ACTOR COORD_INLINE_ONLY COORD_FIXED_DIR COORD_NO_DOWNLOAD BUNKER_CLAUDE_SETUP
+    mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$OPENCLAW_STATE_DIR"
+    cd "$HOME"
+    echo "== $h: ${c:-not found}"
+    check "$h: the command is found" test -n "$c"
+    [ -n "$c" ] || exit 0
+    hv=$("$c" --version 2>&1 | head -1) || :
+    echo "$hv" >"$d/version"
+    copy=''
+    case $h in
+      claude)
+        check "$h: marketplace add $repo" "$c" plugin marketplace add "$repo"
+        check "$h: plugin install bunker@bunker" "$c" plugin install bunker@bunker --scope user
+        copy=$(jq -r '.plugins["bunker@bunker"][0].installPath // empty' "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" 2>/dev/null) || :
+        ;;
+      codex)
+        check "$h: plugin marketplace add $repo" "$c" plugin marketplace add "$repo"
+        check "$h: plugin add bunker@bunker" to "$d/add.json" "$c" plugin add bunker@bunker --json
+        copy=$(jq -r '.installedPath // empty' "$d/add.json" 2>/dev/null) || :
+        ;;
+      openclaw)
+        check "$h: plugins install bunker --marketplace $repo" "$c" plugins install bunker --marketplace "$repo" --force --accept-capabilities
+        copy=$OPENCLAW_STATE_DIR/extensions/bunker
+        ;;
+    esac
+    check "$h: installed copy at ${copy#"$d"/}" test -x "$copy/$launcher"
+    [ -x "$copy/$launcher" ] || exit 0
+    echo "info $h: installed copy $(du -sk "$copy" | cut -f1) KiB, $(find "$copy" -type f | wc -l | tr -d ' ') files"
+    check "$h: version $version" versions "$copy"
+    check "$h: the copy is the tree's plugin folder" same_files "$plugin" "$copy"
+    sed -n 's/^added by the host: /info added by the host: /p' "$s/out.$n"
+    case $h in
+      claude) check "$h: plugin validate the copy" "$c" plugin validate "$copy" ;;
+      codex)
+        check "$h: mcp get bunker" to "$d/mcp-get.json" "$c" mcp get bunker --json
+        check "$h: ... starts the copy's launcher" test "$(jq -r .transport.command "$d/mcp-get.json" 2>/dev/null)" = "$copy/$launcher"
+        ;;
+    esac
+    check "$h: coord init --local" "$copy/$launcher" init --local
+    check "$h: coord guide mission" to "$d/mission" "$copy/$launcher" guide mission
+    check "$h: ... prints README's Mission and Task" same_section '## Mission and Task' "$plugin/README.md" "$d/mission"
+    check "$h: coord guide changes $previous" to "$d/changes" "$copy/$launcher" guide changes "$previous"
+    check "$h: ... prints CHANGELOG's $version" same_section "## $version" "$plugin/CHANGELOG.md" "$d/changes"
+    check "$h: SessionStart hook prints the start line" hook "$copy"
+    check "$h: coord doctor --fix, all ok" doctor_local "$copy"
+    check "$h: coord doctor --fix gives GitHub the copy's connector.md" doctor_github "$copy"
+    check "$h: coord mcp answers initialize and tools/list" mcp "$copy"
+  )
+  read -r pass fail <"$s/counts"
+  line="$h ($(cat "$d/version" 2>/dev/null || echo 'no version')): $((pass - p0)) ok, $((fail - f0)) FAIL"
+  echo "== $line"
+  summary="$summary$line
+"
+done
+printf '\nrelease-gate: bunker %s from %s\n%s' "$version" "$(git -C "$root" rev-parse --short "$ref")" "$summary"
+[ "$fail" = 0 ] && echo "release-gate: all $pass checks ok" && exit 0
+echo "release-gate: $fail of $((pass + fail)) checks FAIL"
+exit 1

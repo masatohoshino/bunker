@@ -11,7 +11,7 @@
 # and BUNKER_CLAUDE_SETUP that does not make the plugin's coord set up.
 set -u
 [ $# = 1 ] && [ -f "$1" ] || { echo "usage: bash tests/windows-smoke.sh <coord.exe>" >&2 && exit 2; }
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../plugins/bunker" && pwd)
 v=$(sed -n 's/^VERSION=//p' "$root/skills/bunker-memory/scripts/coord")
 t=$(mktemp -d "$HOME/.bunker-smoke.XXXXXX")
 trap 'rm -rf "$t"' EXIT

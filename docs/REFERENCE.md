@@ -3,8 +3,8 @@
 The reference behind the [README](../README.md): what the record holds and
 where, the helper `coord`, the lead session, and why Missions and Tasks
 look as they do. How Missions and Tasks are written is in the README's
-[Mission and Task](../README.md#mission-and-task); how agents work under
-them is [OPERATE.md](OPERATE.md).
+[Mission and Task](../plugins/bunker/README.md#mission-and-task); how agents work under
+them is [OPERATE.md](../plugins/bunker/docs/OPERATE.md).
 
 ## The record
 
@@ -92,8 +92,8 @@ cannot read, and to a public one unless `COORD_ALLOW_PUBLIC` names it, and
 digests, not enforced. Read [SECURITY.md](../SECURITY.md) before widening
 that boundary.
 
-The operating contract is [docs/OPERATE.md](OPERATE.md); agents learn the
-same flow from [the bunker-memory skill](../skills/bunker-memory/SKILL.md).
+The operating contract is [docs/OPERATE.md](../plugins/bunker/docs/OPERATE.md); agents learn the
+same flow from [the bunker-memory skill](../plugins/bunker/skills/bunker-memory/SKILL.md).
 
 ## Shared memory
 
@@ -147,7 +147,7 @@ A photo, a screenshot, a diagram, a PDF or a recording sits in the text
 that talks about it, a Mission or Task body, a note or a result, the same
 way from every host: `![<description>](<URL> "sha256:<hash>")` for an
 image, `[<description>](<URL> "sha256:<hash>")` for any other file
-([`docs/OPERATE.md`](OPERATE.md) §9 has the form, what counts as a file,
+([`docs/OPERATE.md`](../plugins/bunker/docs/OPERATE.md) §9 has the form, what counts as a file,
 the order of writing and how a file's identity is read). GitHub's web
 pages show the image where the text puts it. GitHub's phone app showed
 none of these images from a private repository, whether kept as a
@@ -306,7 +306,7 @@ added only when all of these hold:
 ## Handing work off: a Run
 
 A Run hands one execution to a worker outside the lead's sessions
-([`docs/OPERATE.md`](OPERATE.md) §1, §5, §9). A request comment on
+([`docs/OPERATE.md`](../plugins/bunker/docs/OPERATE.md) §1, §5, §9). A request comment on
 Task #12:
 
 ```text
@@ -342,10 +342,10 @@ Besides its three skills and the hook, the plugin has only this helper,
 which is also its one MCP server in Codex (`coord mcp`, below). It has
 no commands or subagents.
 
-`skills/bunker-memory/scripts/coord` is the helper the skills reach the
+`plugins/bunker/skills/bunker-memory/scripts/coord` is the helper the skills reach the
 record through, and the only one for a local record; it needs no clone.
 On GitHub it uses the REST API only, over `gh`, so a cloud session can
-do everything ([`docs/OPERATE.md`](OPERATE.md) §1), and plain `gh` also
+do everything ([`docs/OPERATE.md`](../plugins/bunker/docs/OPERATE.md) §1), and plain `gh` also
 works. The script is a short launcher: it runs the Go program built from
 [`cmd/coord`](../cmd/coord) for this platform and the plugin's version, and on
 first use downloads it with `gh release download` (or, without `gh` or when it
@@ -353,14 +353,25 @@ cannot, with `curl` from the release's public URL) from the bunker release
 of that version, checks it against the release's `SHA256SUMS`, and keeps it
 in `bin/` of bunker's data directory (`BUNKER_DIR`, else
 `$XDG_DATA_HOME/bunker`, by default `~/.local/share/bunker`, on Linux, `~/Library/Application Support/bunker` on
-macOS, `%LOCALAPPDATA%\bunker` on Windows). When the download fails it
+macOS, `%LOCALAPPDATA%\bunker` on Windows). The plugin also carries the
+sums of the release it was built with (`coord.sha256` beside the
+launcher), and a download whose release sum differs from it is refused,
+so a release replaced after the plugin was published installs nothing.
+Each run marks its version used (`bin/.used-<version>-<os>-<arch>`; in a
+data directory shared with a group, any member's run renews a mark); when
+it downloads a version, it removes each other version's binary whose
+mark is more than 14 days old. A binary with no mark (from a version
+before the marks) gets one then and goes 14 days later; a host still on
+such a version, which marks nothing, downloads it again. Nothing is
+removed without a download, so every agent on the computer that shares
+the folder keeps the version it runs. When the download fails it
 runs the binary an earlier version left there, saying so; with none, it
 says why and what to do, and until then a worker follows
-[`connector.md`](../skills/bunker-memory/connector.md) with plain `gh`. A
+[`connector.md`](../plugins/bunker/skills/bunker-memory/connector.md) with plain `gh`. A
 worker without the plugin fetches the launcher on its own:
 
 ```sh
-gh api repos/masatohoshino/bunker/contents/skills/bunker-memory/scripts/coord \
+gh api repos/masatohoshino/bunker/contents/plugins/bunker/skills/bunker-memory/scripts/coord \
   -H 'Accept: application/vnd.github.raw' >coord && chmod +x coord
 ```
 
@@ -490,8 +501,8 @@ the open Tasks (exit 2, nothing written).
 
 `coord --help` lists its commands; a write names a file with `--file`
 ([Writing a file](#writing-a-file)). The [bunker-memory
-skill](../skills/bunker-memory/SKILL.md) teaches agents the same flow, and
-[`docs/OPERATE.md`](OPERATE.md) is the contract behind each command:
+skill](../plugins/bunker/skills/bunker-memory/SKILL.md) teaches agents the same flow, and
+[`docs/OPERATE.md`](../plugins/bunker/docs/OPERATE.md) is the contract behind each command:
 Run ids and their collisions (§5), results and their Supersedes chain,
 notes keyed by their heading, state labels, and the refusal to write to a
 public repository (see [`SECURITY.md`](../SECURITY.md), Trust boundary).
@@ -509,7 +520,7 @@ or reaching GitHub; `coord doctor` says which.
 - **Claude Code**: add the data directory to `sandbox.filesystem.allowWrite`
   in its settings.
 - **Codex**: bunker's rules, which setup writes
-  ([`codex/bunker.rules`](../codex/bunker.rules)), run `coord` and
+  ([`codex/bunker.rules`](../plugins/bunker/codex/bunker.rules)), run `coord` and
   `lead-digest` outside the sandbox, so they reach both. Only without
   the rules, add the data directory to `sandbox_workspace_write.writable_roots`
   in `~/.codex/config.toml` (a sandbox that writes that folder can change
@@ -640,7 +651,7 @@ $ lead-digest
 #46 (in #41)  🙋 needs decision  2h in state  open 7h  last 2h  Install in one command
 ```
 
-The lead skill, [`bunker`](../skills/bunker/SKILL.md), runs the session that
+The lead skill, [`bunker`](../plugins/bunker/skills/bunker/SKILL.md), runs the session that
 talks with the human, launches one worker session per Task, each in its
 own workspace, records the human's decisions, and hands itself over from
 the record. Its
@@ -983,7 +994,7 @@ cannot ask it for you.
   and what to do (`set up`, `check`, `repair`). When it gives you a
   command to run yourself, type `!`, a space and the command; in the
   desktop app, run it in a terminal in the same folder.
-- The plugin's hook ([`hooks/session-start`](../hooks/session-start))
+- The plugin's hook ([`hooks/session-start`](../plugins/bunker/hooks/session-start))
   starts every session (`startup`, `clear`, `resume`, `compact`; a
   subagent's own compaction gets nothing) with one
   fixed line under 700 bytes, `coord session-start`: what Bunker memory
@@ -1139,7 +1150,7 @@ cannot ask it for you.
 
 ### Codex
 
-- Setup writes bunker's rules ([`codex/bunker.rules`](../codex/bunker.rules)),
+- Setup writes bunker's rules ([`codex/bunker.rules`](../plugins/bunker/codex/bunker.rules)),
   which Codex asks you to approve once, then asks you to start Codex
   again. The rules let bunker's two scripts, `coord` and `lead-digest`,
   run outside Codex's sandbox without asking, whichever version is
@@ -1158,7 +1169,7 @@ cannot ask it for you.
   once.
 - bunker does not rely on a hook in Codex: Codex shows the model only
   the skills' names, not their descriptions, so the plugin brings a small
-  MCP server instead ([`mcp.json`](../mcp.json), `coord mcp`), which
+  MCP server instead ([`mcp.json`](../plugins/bunker/mcp.json), `coord mcp`), which
   Codex alone reads. Codex shows the first line of its instructions, up
   to 250 characters, to every session once the server has started:
   before planning or changing anything a recorded decision could bear
@@ -1241,9 +1252,9 @@ on without waiting for it. The
 
 ### Hermes Agent
 
-- Hermes fetches bunker into `~/bunker` and adds its `skills` folder to
-  the skills it loads, so they stay with `coord` and the CHANGELOG the
-  check reads.
+- Hermes fetches bunker into `~/bunker` and adds the plugin's `skills`
+  folder, `~/bunker/plugins/bunker/skills`, to the skills it loads, so
+  they stay with `coord` and the CHANGELOG the check reads.
 - The lead loads in Hermes too, but has no steps for it. To keep it out,
   send Hermes `Turn off the lead skill, bunker.` Hermes sets
   `skills.disabled`, and `hermes config set` may call it not a recognized
@@ -1267,18 +1278,18 @@ memory made on a phone has neither at first, which is fine: ChatGPT
 creates a label the first time it uses it, and a computer agent you add
 later creates `BUNKER.md`. With Muse, ask an agent that runs `coord` to
 `Repair Bunker memory`; with none, compare the repository's Labels page
-with the README's [Labels](../README.md#labels) table. If the app says
-not found, wait 5 minutes and check again: the GitHub connection takes a
-little while to reach it. If it cannot read `connector.md`, paste or send
-it as below.
+with the [Labels](../plugins/bunker/README.md#labels) table of the
+plugin's README. If the app says not found, wait 5 minutes and check
+again: the GitHub connection takes a little while to reach it. If it
+cannot read `connector.md`, paste or send it as below.
 
 **When `connector.md` changes.** An agent's repair of Bunker memory keeps
 its `connector.md` at the latest revision, so ChatGPT's one line and Muse
 need nothing. A Bunker memory made on a phone has none, and its ChatGPT
 project holds `connector.md` pasted. When the
-[CHANGELOG](../CHANGELOG.md) says to paste `connector.md` again, or when
+[CHANGELOG](../plugins/bunker/CHANGELOG.md) says to paste `connector.md` again, or when
 it cannot be found, open
-[`skills/bunker-memory/connector.md`](../skills/bunker-memory/connector.md)
+[`skills/bunker-memory/connector.md`](../plugins/bunker/skills/bunker-memory/connector.md)
 in the bunker repository, choose **Copy raw file** (on a phone, **…** and
 then **Copy**), and paste it into the project's instructions in place of
 the one line or the pasted copy; if your Bunker memory has another name,
@@ -1445,7 +1456,7 @@ flowchart TB
   cell (its `--actor`'s, else this machine's name), at none, then at
   another cell, marked. It refuses nothing.
 - Which lead holds a Task, and when another may take it over, is in
-  [OPERATE §1](OPERATE.md#1-missions-tasks-and-runs) (Hold).
+  [OPERATE §1](../plugins/bunker/docs/OPERATE.md#1-missions-tasks-and-runs) (Hold).
 
 ### Considered and not used
 
@@ -1502,7 +1513,7 @@ flowchart TB
 - Shared-resource locks and further Project fields: they wait for
   observed friction. A `Cell:` line (Cells) and the Map's lines for
   shared resources (the bunker-memory skill's
-  [`references/page.md`](../skills/bunker-memory/references/page.md))
+  [`references/page.md`](../plugins/bunker/skills/bunker-memory/references/page.md))
   are adopted; they only record, and neither arbitrates.
 - A check-in on the Mission instead of a claim on the Task: on
   2026-11-28 a lead holding a Mission kept another from adding a Task to

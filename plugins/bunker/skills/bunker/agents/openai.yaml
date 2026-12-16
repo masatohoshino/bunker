@@ -1,0 +1,5 @@
+interface:
+  display_name: "Lead session"
+  short_description: "Split work into Tasks, start a session for each, report back"
+  icon_small: "../../assets/icon.svg"
+  icon_large: "../../assets/icon.png"

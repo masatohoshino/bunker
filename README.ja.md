@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/art/banner/banner.ja.png" width="560" alt="bunker：すべてのエージェントに、ひとつの記憶。"></p>
+<p align="center"><img src="assets/readme/banner.ja.webp" width="560" alt="bunker：すべてのエージェントに、ひとつの記憶。"></p>
 
 <p align="center">
   <a href="README.md">English</a> | <b>日本語</b>
@@ -7,7 +7,7 @@
 bunker は、AI エージェントに 1 つの共有の記憶を持たせ、仕事をそこから続けられるようにします。
 
 <p align="center">
-  <img src="assets/readme/demo.ja.gif" width="880" alt="ノートパソコンの Claude でアプリの公開計画を壁打ちすると、Claude は「作る」「試す」に印がつき 3 つめが「？」の計画カードを示し、「ここまでで記憶して」と頼むと、カードはタブになって、パソコンの横で GitHub と書かれた雲に載った bunker のノートにしまわれる。次の日、デスクトップパソコンの新しい Codex で「壁打ちの続きをしよう」と言うと、タブがノートから同じカードになって現れ、Codex は「あと１つですね」と答え、「？」が「公開」に変わる。">
+  <img src="assets/readme/demo.ja.webp" width="880" alt="ノートパソコンの Claude でアプリの公開計画を壁打ちすると、Claude は「作る」「試す」に印がつき 3 つめが「？」の計画カードを示し、「ここまでで記憶して」と頼むと、カードはタブになって、パソコンの横で GitHub と書かれた雲に載った bunker のノートにしまわれる。次の日、デスクトップパソコンの新しい Codex で「壁打ちの続きをしよう」と言うと、タブがノートから同じカードになって現れ、Codex は「あと１つですね」と答え、「？」が「公開」に変わる。">
 </p>
 
 仕事の計画、実行、結果、決めたことを共有の記憶に残します。記憶から仕事を進め、仕事を通じて記憶を育てる。この方法を **記憶駆動型ワークフロー**（Memory-Driven Workflow、MDW）と呼びます。
@@ -17,7 +17,7 @@ bunker は、AI エージェントに 1 つの共有の記憶を持たせ、仕�
 記憶はローカルの SQLite に保存でき、GitHub Issues を使えば、コンピューターやスマホをまたいで共有できます。
 
 <p align="center">
-  <img src="assets/readme/before-after.ja.png" width="880" alt="導入前と導入後。導入前：人はコンテキストの詰まったリュックを背負い、スマホの ChatGPT に、続いてコンピューターの Claude Code と Codex に、前置きを毎回説明し直し、どのエージェントも首をかしげている。導入後：bunker の猫がエージェント共有の記憶をスマホからコンピューターへ運び、エージェントは人が話す前に前置きを差し出し、人は本題だけを、好きなときに好きな場所で話す。">
+  <img src="assets/readme/before-after.ja.webp" width="880" alt="導入前と導入後。導入前：人はコンテキストの詰まったリュックを背負い、スマホの ChatGPT に、続いてコンピューターの Claude Code と Codex に、前置きを毎回説明し直し、どのエージェントも首をかしげている。導入後：bunker の猫がエージェント共有の記憶をスマホからコンピューターへ運び、エージェントは人が話す前に前置きを差し出し、人は本題だけを、好きなときに好きな場所で話す。">
 </p>
 
 ## クイックスタート
@@ -28,7 +28,7 @@ bunker は、3 つの Agent Skill と小さなヘルパー `coord` を、Agent P
 
 #### 環境を選ぶ
 
-<img src="assets/readme/step-plugin.ja.png" width="220" align="right" alt="プラグイン：bunker の猫が、座っているロボットの背中の差し込み口に小さな青いカートリッジを押し込む。ロボットはあなたのエージェントで、落ち着いて座ったまま。足すのは小さなものだけ。">
+<img src="assets/readme/step-plugin.ja.webp" width="220" align="right" alt="プラグイン：bunker の猫が、座っているロボットの背中の差し込み口に小さな青いカートリッジを押し込む。ロボットはあなたのエージェントで、落ち着いて座ったまま。足すのは小さなものだけ。">
 
 使っているエージェントのガイドを開きます。別のコンピューター、スマホ、ChatGPT で使うときは [別のコンピューターやスマホから使う](#別のコンピューターやスマホから使う) を見ます。
 
@@ -80,7 +80,7 @@ Claude Code では、どのセッションも、そのことを伝える決ま�
 | Note | 結果と決めたこと | Task の進み具合と結果。何をして、何がわかり、何を決めたか | 「キャッシュした。6 秒 → 1.4 秒」 |
 
 <p align="center">
-  <img src="assets/readme/shape.ja.png" width="880" alt="GitHub で見た記憶の形を 2 枚のカードで。左のカードの上端から bunker の猫がのぞく。左のカードには Mission と Issue の札：Issue「どのページも 2 秒で開く」#12 に、Done when と 3 つのサブ Issue「遅いページを探す」「商品一覧をキャッシュする」「画像を軽くする」があり、「商品一覧をキャッシュする」が強調されている。その行から点線の矢印が右のカードへ伸びる。右のカードには Task と Sub-issue の札：Issue「商品一覧をキャッシュする」#14 で、そのコメントに Note と Comment の札が付く。コメントは火曜の Codex による「商品一覧に 6 秒かかる」と「キャッシュした：6 秒 → 1.4 秒」、水曜の ChatGPT による「電車で思いついた：レビューは後から読み込む」。">
+  <img src="assets/readme/shape.ja.webp" width="880" alt="GitHub で見た記憶の形を 2 枚のカードで。左のカードの上端から bunker の猫がのぞく。左のカードには Mission と Issue の札：Issue「どのページも 2 秒で開く」#12 に、Done when と 3 つのサブ Issue「遅いページを探す」「商品一覧をキャッシュする」「画像を軽くする」があり、「商品一覧をキャッシュする」が強調されている。その行から点線の矢印が右のカードへ伸びる。右のカードには Task と Sub-issue の札：Issue「商品一覧をキャッシュする」#14 で、そのコメントに Note と Comment の札が付く。コメントは火曜の Codex による「商品一覧に 6 秒かかる」と「キャッシュした：6 秒 → 1.4 秒」、水曜の ChatGPT による「電車で思いついた：レビューは後から読み込む」。">
 </p>
 
 Task ごとに 1 つのエージェントが作業し、進み具合を Note に書き残します。あとで聞かれたエージェントは、Task と最後の Note を読み、止まったところから再開します。
@@ -96,7 +96,7 @@ lead セッションはあなたと計画を決め、Task を worker セッシ�
 | Note | 読む。あなたが決めたことも書く | 書く |
 
 <p align="center">
-  <img src="assets/readme/roles.ja.png" width="880" alt="読み書きするのは誰か。男の子で描いたあなたと、ミント色のロボットの lead が話す。真ん中に記憶があり、その上端から bunker の猫がのぞく。記憶には 3 枚のカードが並ぶ：Mission「どのページも 2 秒で開く」、Task「商品一覧をキャッシュする」、Note「キャッシュした：6 秒 → 1.4 秒」。lead は Mission を読んで更新し、Task を書き、Note を読んで、あなたが決めたことをそこに書く。反対側では、Task ごとに 1 体の worker（オレンジ色のロボット）が Task を読み、Note を書く。lead と Mission、lead と Note のあいだの矢印は両向き。ほかの矢印は中身の動く向きに進む：lead から Task へ、Task から worker へ、worker から Note へ。その Note を lead が読んで一巡する。lead と worker を結ぶ矢印はない。">
+  <img src="assets/readme/roles.ja.webp" width="880" alt="読み書きするのは誰か。男の子で描いたあなたと、ミント色のロボットの lead が話す。真ん中に記憶があり、その上端から bunker の猫がのぞく。記憶には 3 枚のカードが並ぶ：Mission「どのページも 2 秒で開く」、Task「商品一覧をキャッシュする」、Note「キャッシュした：6 秒 → 1.4 秒」。lead は Mission を読んで更新し、Task を書き、Note を読んで、あなたが決めたことをそこに書く。反対側では、Task ごとに 1 体の worker（オレンジ色のロボット）が Task を読み、Note を書く。lead と Mission、lead と Note のあいだの矢印は両向き。ほかの矢印は中身の動く向きに進む：lead から Task へ、Task から worker へ、worker から Note へ。その Note を lead が読んで一巡する。lead と worker を結ぶ矢印はない。">
 </p>
 
 絵のロボットはセッションを、Mission、Task、Note のカードは記憶を、bunker の猫は記憶を預かる bunker を表します。
@@ -110,7 +110,7 @@ lead とその worker セッションのあいだの受け渡しは、作業の�
 ## いつ動くか
 
 <p align="center">
-  <img src="assets/readme/lifetimes.ja.png" width="880" alt="いつ動くかを、月曜から水曜の 3 日間、3 段で。上の段では、ミント色のロボットの lead がずっといる。1 本の長い帯で、そばにあなたがいて、ずっとあなたと話している。真ん中の段は記憶で、すべてが残り続ける。段の左端に bunker の猫がいる。Mission「どのページも 2 秒で開く」は v1 から v2 へ進み、その中に 3 つの Task がそれぞれの Note と並ぶ：遅いページを探す（最も遅い：商品一覧）、商品一覧をキャッシュする（6 秒 → 1.4 秒）、画像を軽くする（半分まで）。下の段では、オレンジ色のロボットの worker が Task ごとに 1 体呼び出される。月曜、火曜、水曜に 1 本ずつ、自分の Task の下に短い帯がある。lead は Mission を読んで更新し、各 Task を書き、各 Note を読んで、あなたが決めたことをそこに書く。各 worker は自分の Task を読み、自分の Note を書く。">
+  <img src="assets/readme/lifetimes.ja.webp" width="880" alt="いつ動くかを、月曜から水曜の 3 日間、3 段で。上の段では、ミント色のロボットの lead がずっといる。1 本の長い帯で、そばにあなたがいて、ずっとあなたと話している。真ん中の段は記憶で、すべてが残り続ける。段の左端に bunker の猫がいる。Mission「どのページも 2 秒で開く」は v1 から v2 へ進み、その中に 3 つの Task がそれぞれの Note と並ぶ：遅いページを探す（最も遅い：商品一覧）、商品一覧をキャッシュする（6 秒 → 1.4 秒）、画像を軽くする（半分まで）。下の段では、オレンジ色のロボットの worker が Task ごとに 1 体呼び出される。月曜、火曜、水曜に 1 本ずつ、自分の Task の下に短い帯がある。lead は Mission を読んで更新し、各 Task を書き、各 Note を読んで、あなたが決めたことをそこに書く。各 worker は自分の Task を読み、自分の Note を書く。">
 </p>
 
 lead セッションはあなたと共に働き続けます。会話が長くなるとセッションは圧縮されますが、仕事のことは記憶にあるので、lead は記憶を読み直して続けます。worker セッションは自分の Task から始まり、Task と共に終わります。だから、会話が短く済み、使うトークンも少なくなります。
@@ -120,7 +120,7 @@ lead セッションはあなたと共に働き続けます。会話が長くな
 ## 別のコンピューターやスマホから使う
 
 <p align="center">
-  <img src="assets/readme/where.ja.png" width="880" alt="記憶の置き場所を 2 つの場面で。左は見出し「ローカルの記憶｜SQLite」：1 台のノートパソコンの 2 つの窓口に Claude Code と Codex がいて、bunker の猫が SQLite と書かれた 1 つの棚からそれぞれにカードを渡している。右は見出し「クラウドの記憶｜GitHub Issues」：猫がスマホの ChatGPT からカードを持って、GitHub と書かれた書庫の前を走り、同じノートパソコンへ届ける。ノートパソコンには SQLite の棚が残り、スマホには棚がない。">
+  <img src="assets/readme/where.ja.webp" width="880" alt="記憶の置き場所を 2 つの場面で。左は見出し「ローカルの記憶｜SQLite」：1 台のノートパソコンの 2 つの窓口に Claude Code と Codex がいて、bunker の猫が SQLite と書かれた 1 つの棚からそれぞれにカードを渡している。右は見出し「クラウドの記憶｜GitHub Issues」：猫がスマホの ChatGPT からカードを持って、GitHub と書かれた書庫の前を走り、同じノートパソコンへ届ける。ノートパソコンには SQLite の棚が残り、スマホには棚がない。">
 </p>
 
 **ローカルの記憶は SQLite。** このコンピューターのフォルダ 1 つに保存します。フォルダには SQLite のファイルがあり、その隣にページ `BUNKER.md` と、記憶に保存したファイルが並びます。このコンピューターの Claude Code も Codex も、同じフォルダを使います。
@@ -129,7 +129,7 @@ lead セッションはあなたと共に働き続けます。会話が長くな
 
 ### GitHub：クラウドに記憶を置く
 
-<img src="assets/readme/step-github.ja.png" width="220" align="right" alt="GitHub：雲の上で、bunker の猫が小さなれんがの書庫に青い屋根を載せる。棚にはもう青と黄色のカードが並んでいる。同じ記憶がオンラインに家を持つ。">
+<img src="assets/readme/step-github.webp" width="220" align="right" alt="GitHub：雲の上で、bunker の猫が小さなれんがの書庫に青い屋根を載せる。棚にはもう青と黄色のカードが並んでいる。同じ記憶がオンラインに家を持つ。">
 
 あなたがするのは次の 3 つだけで、どれも一度で済みます。足りないものはエージェントが教えてくれます。
 
@@ -153,7 +153,7 @@ Bunker の記憶を GitHub に移して
 
 ### プラグインの代わりに指示を使うアプリ
 
-<img src="assets/readme/step-instructions.ja.png" width="220" align="right" alt="指示：bunker の猫が、スマホの何も映っていない画面にクリーム色のカードを 1 枚差し入れる。スマホに渡すのはプラグインではなく、指示のカード。">
+<img src="assets/readme/step-instructions.ja.webp" width="220" align="right" alt="指示：bunker の猫が、スマホの何も映っていない画面にクリーム色のカードを 1 枚差し入れる。スマホに渡すのはプラグインではなく、指示のカード。">
 
 - [ChatGPT](docs/setup/chatgpt.ja.md)
 - [スマホの ChatGPT（コンピューターなし）](docs/setup/phone.ja.md)
@@ -164,7 +164,7 @@ Bunker の記憶を GitHub に移して
 ## 仕組み
 
 <p align="center">
-  <img src="assets/readme/structure.ja.png" width="880" alt="bunker の作り。bunker と書かれた枠の上の縁から bunker の猫がのぞき、枠の中に箱が 2 つある。左はプラグイン。スキルが 3 つ：bunker-memory（記憶を読み書きする。以前の作業の話が出たとき）、bunker（lead のスキル。lead と worker を動かす。lead を始めるとき）、bunker-maintenance（セットアップ・点検・修復。頼んだとき、更新のあと）。フックが 1 つ：Claude Code で、セッションの始めに記憶とは何かを伝え、圧縮や再開のあと、待っている件を lead に伝える。MCP サーバーが 1 つで、検索だけをする。コマンドとサブエージェントはない。ヘルパーが 1 つ：coord。記憶に触れるのはここだけで、Go 製のコマンド、実行ファイル 1 つで、すぐ起動する。右は記憶。ローカルは SQLite ファイル。またはクラウドで、あなたの非公開リポジトリの GitHub Issues と、このコンピューター上の SQLite キャッシュ。変更がなければここから読む：速くて、通信も少ない。枠の外に、ミント色とオレンジ色のロボットが並んだ「あなたのエージェント」がいて、スキルを読み、coord を実行する。coord が記憶を読み書きする。">
+  <img src="assets/readme/structure.ja.webp" width="880" alt="bunker の作り。bunker と書かれた枠の上の縁から bunker の猫がのぞき、枠の中に箱が 2 つある。左はプラグイン。スキルが 3 つ：bunker-memory（記憶を読み書きする。以前の作業の話が出たとき）、bunker（lead のスキル。lead と worker を動かす。lead を始めるとき）、bunker-maintenance（セットアップ・点検・修復。頼んだとき、更新のあと）。フックが 1 つ：Claude Code で、セッションの始めに記憶とは何かを伝え、圧縮や再開のあと、待っている件を lead に伝える。MCP サーバーが 1 つで、検索だけをする。コマンドとサブエージェントはない。ヘルパーが 1 つ：coord。記憶に触れるのはここだけで、Go 製のコマンド、実行ファイル 1 つで、すぐ起動する。右は記憶。ローカルは SQLite ファイル。またはクラウドで、あなたの非公開リポジトリの GitHub Issues と、このコンピューター上の SQLite キャッシュ。変更がなければここから読む：速くて、通信も少ない。枠の外に、ミント色とオレンジ色のロボットが並んだ「あなたのエージェント」がいて、スキルを読み、coord を実行する。coord が記憶を読み書きする。">
 </p>
 
 bunker は、プラグインと記憶でできています。記憶の置き場所は [別のコンピューターやスマホから使う](#別のコンピューターやスマホから使う) にあります。プラグインの中身は次のとおりです。
@@ -176,7 +176,13 @@ bunker は、プラグインと記憶でできています。記憶の置き場�
 - **MCP サーバー**：Codex で、`coord mcp` がセッションごとに起動します。記憶をいつ見るかを伝える 1 行と、記憶を探すツール `find` を 1 つ渡します。`find` は何も送りません。このコンピューターの Codex CLI がその 1 行をプロンプトに入れるかは `coord doctor` が伝えます。
 - **`coord`**：記憶を読み書きする唯一の部品。Go で書かれたバイナリ 1 つで、最初に動くときにこのリポジトリのリリースからダウンロードされ、チェックサムで確かめられます。
 
-bunker には登録もサーバーも要らず、テレメトリを送らず、自分でモデルを呼ぶこともありません。
+bunker には登録もサーバーも要らず、テレメトリを送らず、自分でモデルを呼ぶこともありません。あなたのコンピューターで取得し、書き込み、接続し、読み、動かすのは次のものだけです。
+
+- **取得する**：`coord` のプログラムを、版ごとに 1 回、このリポジトリの GitHub のリリースから取得し、リリースのチェックサムとプラグインが持つチェックサムで確かめて、bunker のデータフォルダ（Linux は `~/.local/share/bunker`、macOS は `~/Library/Application Support/bunker`、Windows は `%LOCALAPPDATA%\bunker`）の `bin/` に置きます。新しい版を取得するとき、そのコンピューターのどのエージェントも 14 日動かしていない版を消します。Codex では、この版のプログラムがまだないときに MCP サーバーが起動すると、別のプロセスで取得を始めます。そのプロセスはセッションが終わっても残り、5 分で終わらなければ止められます。Windows では、サーバーが先に取得します。
+- **書き込む**：そのフォルダに記憶を書きます。記憶そのものか、GitHub の記憶のキャッシュです。あなたが同意すれば、セットアップが bunker の許可ルールと、ルールが指すランチャーを書きます。Claude Code では設定フォルダの `bunker` フォルダと、ユーザー設定のランチャーごとのルール、Codex では Codex のホームの `rules/bunker.rules` と `bunker` フォルダです。
+- **接続する**：GitHub の記憶とダウンロードのために、あなたとしてサインインした `gh` を通して GitHub に接続します（`gh` で取得できないときは、リリースの公開アドレスから `curl` で取得します）。lead が worker のコミットを push するときは、worker のチェックアウトの git のリモートに接続します。ほかには接続しません。Codex では、`GH_TOKEN` と `GITHUB_TOKEN` があれば、プラグインがそれを MCP サーバーに渡し、そこで `gh` が GitHub の記憶を読めるようにします。
+- **読む**：lead が動いているセッションを確かめるとき、このコンピューターのエージェントのセッション一覧（`claude agents --json`、`openclaw sessions`）を読みます。Claude Code では、会話の圧縮や再開のあと、セッションが lead かを知るために、フックが Claude Code から渡されたセッションの記録（transcript）を読みます。`coord` は、アカウントを見分けるためだけに、`gh auth token` で `gh` のトークンを読みます。これはネットワークに出ません。キャッシュには、トークンそのものではなく、塩を加えた SHA-256 の先頭 16 バイトを、そのトークンで読んだ GitHub のログイン名と並べて残します。トークンもハッシュも、どこにも送りません。
+- **動かす**：`coord doctor` は、Codex が記憶の最初の 1 行を表示するかを確かめるとき、`codex debug prompt-input` を動かします。モデルは呼びませんが、Codex に設定した MCP サーバーはすべて起動します。lead は worker の変更をコミットするとき、`lead-commit` を通して `git` を動かします。コミットするのは lead が名指したファイルだけで、push は lead が頼んだときだけです。
 
 ChatGPT はプラグインを使わず、GitHub との接続を通して記憶を読み書きするので、できることが少なくなります。
 
@@ -200,8 +206,12 @@ Task の作業をするのは、Claude Code、Codex、OpenClaw、Hermes です�
 - **Claude のデスクトップアプリ**：プラグインのページで **更新** を押します。古い版のまま表示されるときは、先にマーケットプレイスの **⋮** メニューで **Check for updates**（更新の確認）を選びます（[Claude Code の Issue 93825](https://github.com/anthropics/claude-code/issues/93825)）。
 - **ターミナルの Claude Code**：`claude plugin marketplace update bunker` と `claude plugin update bunker@bunker` を順に実行し、Claude Code を起動し直します。自動更新は [公式の手順](https://code.claude.com/docs/en/discover-plugins#keep-plugins-updated)（Keep plugins updated）でオンにできます。
 - **Codex**：デスクトップアプリは、起動し直すと更新します。ターミナルでは `codex plugin marketplace upgrade bunker` を実行し、Codex を起動し直します（[公式の手順](https://developers.openai.com/codex/plugins/build)）。
-- **OpenClaw**：Gateway のコンピューターで `openclaw plugins update bunker --accept-capabilities` を実行し、続けて `openclaw gateway restart` を実行します（[公式の手順](https://docs.openclaw.ai/cli/plugins/uninstall-and-update#update)）。このフラグは新しい版のスキルへの同意なので、先に [CHANGELOG](CHANGELOG.md) を読みます。
-- **Hermes Agent**：Hermes に、`~/bunker` で `git pull` を実行してから Bunker の記憶を確かめるよう頼みます。
+- **OpenClaw**：Gateway のコンピューターで `openclaw plugins update bunker --accept-capabilities` を実行し、続けて `openclaw gateway restart` を実行します（[公式の手順](https://docs.openclaw.ai/cli/plugins/uninstall-and-update#update)）。このフラグは新しい版のスキルへの同意なので、先に [CHANGELOG](plugins/bunker/CHANGELOG.md) を読みます。
+- **Hermes Agent**：Hermes に、`~/bunker` で `git pull` を実行してから Bunker の記憶を確かめるよう頼みます。0.41.0 へは一度だけ、代わりに次を送ります。
+
+  ```text
+  ~/bunker を消して https://github.com/masatohoshino/bunker を ~/bunker に clone し直し、~/.hermes/config.yaml の skills.external_dirs で ~/bunker/skills を ~/bunker/plugins/bunker/skills に置き換えて（ほかのフォルダは残したまま）、Bunker の記憶を確かめて。
+  ```
 - **ChatGPT と Muse**：CHANGELOG が `connector.md` を貼り直すか `muse.md` を送り直すよう言ったら、[Chat apps](docs/REFERENCE.md#chat-apps)（英語）に沿って進めます。
 
 1 台のコンピューターでは、bunker をすべてのエージェントでまとめて更新します。キャッシュの版を上げた版（0.40.0 など）が一度動くと、古い版は更新するまで `written by a newer coord; update bunker` と言って止まります。何も失われません。
@@ -215,7 +225,7 @@ Task の作業をするのは、Claude Code、Codex、OpenClaw、Hermes です�
 - **Claude Code**：bunker の許可ルールを削除するようエージェントに頼んでから、`claude plugin uninstall bunker@bunker` を実行します。プロジェクト用にインストールした場合は `--scope project` か `--scope local` を付けます。
 - **Codex**：`codex plugin remove bunker@bunker` を実行してから、Codex のホーム（`$CODEX_HOME`、既定では `~/.codex`）にある `rules/bunker.rules` と、ランチャーの入った `bunker` フォルダを削除します。
 - **OpenClaw**：`openclaw plugins uninstall bunker` を実行します。
-- **Hermes Agent**：`hermes config set` で `skills.external_dirs` から `~/bunker/skills` を（ほかのフォルダは残したまま）外し、`~/bunker` を消すよう Hermes に頼みます。
+- **Hermes Agent**：`~/.hermes/config.yaml` の `skills.external_dirs` から `~/bunker/plugins/bunker/skills` を（ほかのフォルダは残したまま）外し、`~/bunker` を消すよう Hermes に頼みます。
 
 記憶は、bunker のデータフォルダのファイルか、GitHub のリポジトリとして残ります。詳しくは [Retire](docs/REFERENCE.md#retire)（英語）にあります。
 
@@ -224,13 +234,13 @@ Task の作業をするのは、Claude Code、Codex、OpenClaw、Hermes です�
 デスクは、同じ関心事の Mission をまとめる 1 語の名前です。Mission にはデスクのラベル（`desk: coding` など）が付き、その Task も同じデスクに入ります。
 
 <p align="center">
-  <img src="assets/readme/desk.ja.png" width="880" alt="デスクとは何かを示す絵。見出しは「デスク」と「同じ関心事の Mission をまとめる名前」。机が 2 つ並び、名札はラベルの形をしている（desk: coding は青、desk: blog は黄色）。desk: coding の机には Mission のカードが 2 枚（どのページも 2 秒で開く と 店頭払いに対応する）、desk: blog の机には 1 枚（週に 1 本、記事を出す）載っている。どのカードにも机と同じ色のラベルが付き、その下に Task が 2 行ある。bunker の猫が 1 枚目のカードの上から覗いている。下の一言は「Mission にはデスクのラベルが付き、その Task も同じデスクに載る」。">
+  <img src="assets/readme/desk.ja.webp" width="880" alt="デスクとは何かを示す絵。見出しは「デスク」と「同じ関心事の Mission をまとめる名前」。机が 2 つ並び、名札はラベルの形をしている（desk: coding は青、desk: blog は黄色）。desk: coding の机には Mission のカードが 2 枚（どのページも 2 秒で開く と 店頭払いに対応する）、desk: blog の机には 1 枚（週に 1 本、記事を出す）載っている。どのカードにも机と同じ色のラベルが付き、その下に Task が 2 行ある。bunker の猫が 1 枚目のカードの上から覗いている。下の一言は「Mission にはデスクのラベルが付き、その Task も同じデスクに載る」。">
 </p>
 
 1 つの lead セッションをすべての仕事を任せる執事のように使うなら Mixed lead、デスクを複数の lead セッションに分けるなら Split lead が向いています。
 
 <p align="center">
-  <img src="assets/readme/several-leads.ja.png" width="880" alt="Mixed lead と Split lead を左右に並べた絵。左の Mixed lead は「すべてを 1 体の lead で」：男の子で描いたあなたは頭に手をやって途方に暮れ、1 体の lead（ミント色のロボット）は両腕を上げて汗をかき、慌てている。その横の会話の枠では、青と黄色の吹き出しが入れ子になって交互に並ぶ。下の一言は「Mission が増えると、1 つの会話に入り交じる」。右の Split lead は「デスクごとに lead を 1 体」：あなたは自信のある笑顔で lead を人差し指で指し、指示を出している。2 体の lead とはそれぞれ「話す」の矢印で結ばれている。どちらも同じミント色のロボットで、青か黄色の差し色で見分けがつき、それぞれラベルの形の名札が付いた机についている（desk: coding は青、desk: blog は黄色）。それぞれが自分の会話の枠を手で示し、枠の中は 1 色だけ。下の一言は「デスクごとに Mission がまとまる」。その下では bunker の猫がウインクしながら、ヒントと書かれた吹き出しの横で指し棒を掲げている。Mixed lead は「Mission が少なく、互いに関係しているうちはこちら」、Split lead は「無関係な Mission が増えてきたら、デスクに分ける」。">
+  <img src="assets/readme/several-leads.ja.webp" width="880" alt="Mixed lead と Split lead を左右に並べた絵。左の Mixed lead は「すべてを 1 体の lead で」：男の子で描いたあなたは頭に手をやって途方に暮れ、1 体の lead（ミント色のロボット）は両腕を上げて汗をかき、慌てている。その横の会話の枠では、青と黄色の吹き出しが入れ子になって交互に並ぶ。下の一言は「Mission が増えると、1 つの会話に入り交じる」。右の Split lead は「デスクごとに lead を 1 体」：あなたは自信のある笑顔で lead を人差し指で指し、指示を出している。2 体の lead とはそれぞれ「話す」の矢印で結ばれている。どちらも同じミント色のロボットで、青か黄色の差し色で見分けがつき、それぞれラベルの形の名札が付いた机についている（desk: coding は青、desk: blog は黄色）。それぞれが自分の会話の枠を手で示し、枠の中は 1 色だけ。下の一言は「デスクごとに Mission がまとまる」。その下では bunker の猫がウインクしながら、ヒントと書かれた吹き出しの横で指し棒を掲げている。Mixed lead は「Mission が少なく、互いに関係しているうちはこちら」、Split lead は「無関係な Mission が増えてきたら、デスクに分ける」。">
 </p>
 
 細々した短い雑務をたくさんこなすなら、1 つの lead で足ります。一方、関連の薄い、複雑で長い仕事を並行して進めると、あなたの認知負荷が先に限界を迎えます。そうしたときは、lead を複数のセッションに分けることをおすすめします。
@@ -265,7 +275,7 @@ lead セッションは、worker セッションが作業中の Task を確保�
   - 例：「報告は日本語」や「worker のモデルをホストの既定とは別のものにする」はページの Settings、「1 つのリポジトリのテストの実行方法」はそのリポジトリの指示ファイル、「1 台のコンピューターでのツールの置き場所」はそのハーネスの記憶、「昨日どのセッションがバグを直したか」は Task の Note です。
 - **状態のラベル** は誰の番かを示します。`🙋 needs decision` はあなたの判断、`✋ needs action` はあなたにしかできない作業、`⏳ waiting` は外の誰かを待っている状態です。状態のラベルがなければエージェントの番です。
 
-書き方の規則（版の付け方、Done when の番号付け、閉じ方、ラベル）は英語版の [Mission and Task](README.md#mission-and-task) が正本です。その下での作業の進め方は [docs/OPERATE.md](docs/OPERATE.md) §1 にあります。
+書き方の規則（版の付け方、Done when の番号付け、閉じ方、ラベル）は英語版の [Mission and Task](plugins/bunker/README.md#mission-and-task) が正本です。その下での作業の進め方は [docs/OPERATE.md](plugins/bunker/docs/OPERATE.md) §1 にあります。
 
 ## 用語集
 
@@ -293,11 +303,11 @@ README とガイドで、説明より先に出てくる言葉です。1 行ず�
 - [docs/setup/](docs/setup/)：エージェントごとのガイドと、スマホだけのガイド、複数のコンピューターとアカウントのガイド
 - [How bunker keeps the record](docs/REFERENCE.md)（英語）：このコンピューターと GitHub での記録、ヘルパー `coord`、ファイル、Run、lead セッション、複数の lead、役割ごとのモデル、Mission と Task の設計の理由
 - [VISION.md](VISION.md)：誰のためのもので、何を約束するか
-- [docs/OPERATE.md](docs/OPERATE.md)：エージェント向けの運用の取り決め
+- [docs/OPERATE.md](plugins/bunker/docs/OPERATE.md)：エージェント向けの運用の取り決め
 - [docs/SYNC.md](docs/SYNC.md)：記録をイベントとして表したもの。`coord export` が出力する形
 - [SECURITY.md](SECURITY.md)：認証情報、信頼の境界、既知の穴
 - [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md)：Issue、プルリクエスト、サポートの範囲
-- [CHANGELOG.md](CHANGELOG.md)：版ごとの変更
+- [CHANGELOG.md](plugins/bunker/CHANGELOG.md)：版ごとの変更
 
 開発の手順は英語版の [README.md](README.md#development) にあります。
 

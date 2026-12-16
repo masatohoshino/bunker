@@ -12,7 +12,7 @@ Only for Bunker memory on GitHub: `gh`, signed in with `gh auth login`
 1. Send Hermes:
 
    ```text
-   Clone https://github.com/masatohoshino/bunker into ~/bunker, add ~/bunker/skills to skills.external_dirs with hermes config set, keeping the folders already listed there, then set up Bunker memory.
+   Clone https://github.com/masatohoshino/bunker into ~/bunker, add ~/bunker/plugins/bunker/skills to skills.external_dirs in ~/.hermes/config.yaml, keeping the folders already listed there, then set up Bunker memory.
    ```
 
 ## Check

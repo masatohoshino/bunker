@@ -834,7 +834,7 @@ func cmdState() {
 			}
 		}
 		if target == "" {
-			die(repo + " has no label for '" + w + "'; create the labels first (README, Mission and Task)")
+			die(repo + " has no label for '" + w + "'; create the labels first (coord guide mission)")
 		}
 		total, _ := num(jGet(current, "sub_issues_summary", "total"))
 		done, _ := num(jGet(current, "sub_issues_summary", "completed"))

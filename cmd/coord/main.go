@@ -33,6 +33,10 @@ const (
 // maxInlineBody is the most characters --body takes.
 const maxInlineBody = 8000
 
+// docsURL is where a message names a document of bunker's repository that
+// the plugin does not ship (SECURITY.md, docs/REFERENCE.md).
+const docsURL = "https://github.com/masatohoshino/bunker/blob/main/"
+
 const startLine = "Bunker memory (the bunker-memory skill) holds the human's recorded decisions about their work. Before you plan or change anything, look for decisions the task touches: load that skill and run its coord find <two or three words from the task>, then read the top hit with coord show '#N', which lists that item's decisions. A decision may be worded differently from the task: try other words before you conclude that nothing was decided. This agent's own memory is not shared: when the human states a decision or a fact about the work, keep it in Bunker memory before going on; facts about the human and how this agent should behave stay in this agent's own memory."
 
 const usageText = `usage: coord <command> [--repo OWNER/NAME] ...
@@ -215,8 +219,8 @@ const usageText = `usage: coord <command> [--repo OWNER/NAME] ...
                                   it from an export. Refused on a network or
                                   synced folder
   export  [--jsonl]               print every event of the record or cache in
-                                  seq order (docs/SYNC.md), as a JSON array or
-                                  one event per line
+                                  seq order (bunker's docs/SYNC.md), as a JSON
+                                  array or one event per line
   remote  add github [OWNER/NAME] move the local record to that repository
                                   (default <login>/bunker-memory, created private
                                   with the four labels if missing; one that
@@ -270,8 +274,8 @@ const usageText = `usage: coord <command> [--repo OWNER/NAME] ...
                                   started with no desk named covers it again
   guide   [TOPIC]                 print one of the skills' reference topics, the
                                   files in skills/*/references/ of this
-                                  plugin, or mission (README's Mission and
-                                  Task) or changes [OLD] (CHANGELOG since
+                                  plugin, or mission (the plugin README's
+                                  Mission and Task) or changes [OLD] (CHANGELOG since
                                   OLD); with no TOPIC, list them
   version                         print coord's version and its cache's schema
   session-start                   one fixed line (under 700 bytes, no titles or

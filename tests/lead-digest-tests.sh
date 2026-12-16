@@ -6,7 +6,7 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-digest="$here/../skills/bunker/scripts/lead-digest"
+digest="$here/../plugins/bunker/skills/bunker/scripts/lead-digest"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 unset CLAUDECODE COORD_INLINE_ONLY CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID COORD_ALLOW_PUBLIC COORD_ACTOR STUB_PUBLIC STUB_USER_FAIL STUB_FULL_NAME STUB_BAD_JSON STUB_OLD_NAME STUB_TOKEN STUB_NO_TOKEN STUB_OFFLINE STUB_BOARD_FAIL BUNKER_DB
@@ -427,7 +427,7 @@ section_is '== Warnings' 'comment authors not checked: cannot read the token use
 fresh public
 arr "$(issue 71 'Task' 70 '')" >"$STUB_DIR/open1.json"
 STUB_PUBLIC=1 run
-section_is '== Warnings' 'example/coord is public: anyone can read it and add Issues and comments, and coord will not write to it (SECURITY.md)'
+section_is '== Warnings' 'example/coord is public: anyone can read it and add Issues and comments, and coord will not write to it (https://github.com/masatohoshino/bunker/blob/main/SECURITY.md)'
 if [ "$rc" = 0 ]; then ok; else bad 'expected exit 0'; fi
 STUB_PUBLIC=1 COORD_ALLOW_PUBLIC=Example/Coord run
 lacks 'is public'
@@ -619,7 +619,7 @@ lacks 'sessions'
 # It keeps the warnings about whom to trust and drops the upkeep ones.
 export STUB_DIR="$work/source-marks"
 STUB_PUBLIC=1 run --brief
-section_is '== Warnings' 'example/coord is public: anyone can read it and add Issues and comments, and coord will not write to it (SECURITY.md)
+section_is '== Warnings' 'example/coord is public: anyone can read it and add Issues and comments, and coord will not write to it (https://github.com/masatohoshino/bunker/blob/main/SECURITY.md)
 #61 has comments to check on GitHub: app:example-app x1, author:someone-else x2, edited x1'
 export STUB_DIR="$work/groups"
 
@@ -632,7 +632,7 @@ echo '[]' >"$STUB_DIR/agents.json"
 printf 'v1\n\nShip it.\n' >"$STUB_DIR/body.md"
 printf '## 🙋 Decide: ship or wait\n\nBody.\n' >"$STUB_DIR/note.md"
 lc() { BUNKER_DB="$STUB_DIR/local-x.db" COORD_REPO='' COORD_ACTOR=w PATH="$here/stub:$PATH" \
-  "$here/../skills/bunker-memory/scripts/coord" "$@" >/dev/null; }
+  "$here/../plugins/bunker/skills/bunker-memory/scripts/coord" "$@" >/dev/null; }
 lc init --local
 lc issue-new --title Mission --body-file "$STUB_DIR/body.md" --label '🎯 mission'
 lc issue-new --title 'Task asking' --body-file "$STUB_DIR/body.md" --parent 1
@@ -659,7 +659,7 @@ if grep -q '^claude ' "$STUB_DIR/calls.log" && ! grep -qv '^claude ' "$STUB_DIR/
 # coord, which takes over a Task claim whose holder the list shows not live;
 # any other command goes to coord as it is, and claude is not run.
 name=lead-coord
-leadcoord="$here/../skills/bunker/scripts/lead-coord"
+leadcoord="$here/../plugins/bunker/skills/bunker/scripts/lead-coord"
 S1=11111111-1111-4111-8111-111111111111 S2=22222222-2222-4222-8222-222222222222
 lcc() { # session-id hosts args... -> out, rc
   local sid=$1 p="$here/stub" h
@@ -832,7 +832,7 @@ export STUB_DIR="$work/groups"
 # digest, at the desk its own last lead-digest named (not a subagent's);
 # any other session, or a session it cannot tell, gets nothing; a record
 # that cannot be read is one line; it always exits 0.
-resume="$here/../skills/bunker/scripts/lead-resume"
+resume="$here/../plugins/bunker/skills/bunker/scripts/lead-resume"
 hook() { # transcript path -> out, rc
   out=$(printf '{"session_id":"s","transcript_path":"%s","source":"compact"}' "$1" |
     PATH="$here/stub:$work/sys" "$resume" 2>&1); rc=$?
@@ -892,10 +892,10 @@ lacks '^== Your turn'; lacks '^In each reply'
 # no second line, also when started with --agent; a subagent (agent_id) gets
 # nothing; every other session gets the start line, once.
 starts() { # source transcript [more JSON] -> out
-  out=$(jq -r --arg s "$1" '.hooks.SessionStart[] | .matcher as $m | select($s | test("^(" + $m + ")$")) | .hooks[].command' "$here/../hooks/hooks.json" |
+  out=$(jq -r --arg s "$1" '.hooks.SessionStart[] | .matcher as $m | select($s | test("^(" + $m + ")$")) | .hooks[].command' "$here/../plugins/bunker/hooks/hooks.json" |
     while IFS= read -r c; do
       printf '{"session_id":"s","transcript_path":"%s","source":"%s"%s}' "$2" "$1" "${3:-}" |
-        CLAUDE_PLUGIN_ROOT="$here/.." PATH="$here/stub:$work/sys" bash -c "$c" 2>&1
+        CLAUDE_PLUGIN_ROOT="$here/../plugins/bunker" PATH="$here/stub:$work/sys" bash -c "$c" 2>&1
     done)
 }
 while read -r src t brief lines more; do
@@ -917,6 +917,10 @@ ROWS
 : >"$STUB_DIR/calls.log"
 BUNKER_DIR="$work/no-bin" starts startup "$work/worker.jsonl"
 if [ -z "$out" ] && [ ! -s "$STUB_DIR/calls.log" ]; then ok; else bad "hook without coord: expected no output and no gh call"; fi
+# A lead after a compaction waits on no download either: it is told the
+# record could not be read, and runs lead-digest itself.
+BUNKER_DIR="$work/no-bin" starts compact "$work/lead.jsonl"
+if printf '%s\n' "$out" | grep -q 'could not read the record' && [ ! -s "$STUB_DIR/calls.log" ]; then ok; else bad "lead hook without coord: expected the could-not-read line and no gh call"; fi
 # A brief longer than a host keeps of a hook's output is cut at 120 lines,
 # and says so: 70 Tasks waiting on the human take two lines each.
 fresh long-brief

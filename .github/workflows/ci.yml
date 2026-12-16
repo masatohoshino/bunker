@@ -25,11 +25,13 @@ jobs:
           go-version-file: go.mod
       - name: shellcheck
         run: >-
-          shellcheck skills/bunker-memory/scripts/coord tools/build-coord skills/bunker/scripts/lead-digest
-          skills/bunker/scripts/lead-resume skills/bunker/scripts/lead-commit
-          skills/bunker/scripts/lead-coord tests/run-tests.sh tests/launcher-tests.sh
-          tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/stub/gh
-          tests/stub/sleep hooks/session-start codex/setup codex/launcher
+          shellcheck plugins/bunker/skills/bunker-memory/scripts/coord tools/build-coord tools/snapshot
+          tools/release-gate plugins/bunker/skills/bunker/scripts/lead-digest
+          plugins/bunker/skills/bunker/scripts/lead-resume plugins/bunker/skills/bunker/scripts/lead-commit
+          plugins/bunker/skills/bunker/scripts/lead-coord tests/run-tests.sh tests/launcher-tests.sh
+          tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/windows-smoke.sh
+          tests/stub/gh tests/stub/sleep tests/stub/codex plugins/bunker/hooks/session-start plugins/bunker/codex/setup plugins/bunker/codex/launcher
+          plugins/bunker/claude/setup plugins/bunker/claude/launcher
       - name: go vet and go test
         run: go vet ./... && go test ./...
       - name: release build

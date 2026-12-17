@@ -1,8 +1,13 @@
 ---
 name: bunker
-description: Starts or takes over Bunker memory's optional lead session, the one that launches and checks worker sessions for the Missions and Tasks kept in Bunker memory, the human's private GitHub repository or a record on this machine. Use at the start of a lead session, when asked what needs a decision or what the sessions are doing, when launching or resuming a worker session for a Task, or when handing the lead over to a new session. Not for the memory alone, which is bunker-memory.
-allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/lead-digest *) Bash(${CLAUDE_SKILL_DIR}/scripts/lead-coord *) Bash(${CLAUDE_SKILL_DIR}/scripts/lead-commit check *) Bash(${CLAUDE_PLUGIN_ROOT}/skills/bunker-memory/scripts/coord *)
-metadata: { "openclaw": { "requires": { "anyBins": ["claude", "openclaw"] } } }
+description: "Starts or takes over Bunker memory's optional lead session, the one that launches and checks worker sessions for the Missions and Tasks kept in Bunker memory, the human's private GitHub repository or a record on this machine. Use at the start of a lead session, when asked what needs a decision or what the sessions are doing, when launching or resuming a worker session for a Task, or when handing the lead over to a new session. Not for the memory alone, which is bunker-memory."
+allowed-tools: "Bash(${CLAUDE_SKILL_DIR}/scripts/lead-digest *) Bash(${CLAUDE_SKILL_DIR}/scripts/lead-coord *) Bash(${CLAUDE_SKILL_DIR}/scripts/lead-commit check *) Bash(${CLAUDE_PLUGIN_ROOT}/skills/bunker-memory/scripts/coord *)"
+metadata:
+  openclaw:
+    requires:
+      anyBins:
+        - claude
+        - openclaw
 ---
 
 # Bunker lead

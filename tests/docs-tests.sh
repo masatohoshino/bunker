@@ -7,8 +7,8 @@
 # equal coord's, the launcher's version is the plugin's, each host's
 # plugin icon is a file, connector.md keeps its size, it and muse.md a
 # revision number (or their last dated revision, as listed below),
-# every skill's SKILL.md fits Codex's limit and names each file in its
-# references/ as a coord guide topic, muse.md's pointers into connector.md resolve, and each
+# every skill's SKILL.md fits Codex's limit, keeps its front matter in
+# plain lines and names each file in its references/ as a coord guide topic, muse.md's pointers into connector.md resolve, and each
 # place that tells a reader what 🐾 means still says it, every link into
 # this repository and its anchor resolve, and tools/snapshot builds the public tree from HEAD and
 # refuses a tree with a file outside its rule or without one the plugin
@@ -277,6 +277,42 @@ for skill in bunker-memory bunker bunker-maintenance; do
   name="skill-size $skill"
   bytes=$(wc -c <"$plugin/skills/$skill/SKILL.md" | tr -d ' ')
   if [ "$bytes" -le 8000 ]; then ok; else bad "$bytes bytes, over Codex's 8000"; fi
+done
+
+# A strict YAML reader skips a skill whose front matter it cannot parse,
+# without a word: Codex and the ChatGPT desktop app on a plain value with
+# ": " or " #", the Agent Skills reference library on { } or [ ] flow. So
+# each skill's front matter is plain lines: a key or a "- " entry per line,
+# indented two spaces per level, one level deeper right after a key with no
+# value and never deeper elsewhere; and a value holding a colon, a #, a bracket or a quote is
+# in double quotes, whose only escapes are \" and \\ and whose last
+# character is the one closing quote.
+for f in "$plugin"/skills/*/SKILL.md; do
+  skill=${f%/SKILL.md}; skill=${skill##*/}
+  name="skill-frontmatter-plain $skill"
+  [ -f "$f" ] || { bad "no SKILL.md under $plugin/skills"; continue; }
+  out=$(awk -v marks="[]{}:#'\"" '
+    NR == 1 { if ($0 != "---") { print "no front matter"; exit } next }
+    $0 == "---" { closed = 1; exit }
+    {
+      line = $0; sub(/^ +/, "", line); ind = length($0) - length(line)
+      if (ind % 2 || (open && ind != pind + 2) || (!open && ind > pind)) print NR ": indented " ind " after " pind
+      pind = ind; open = 0
+      if (substr(line, 1, 2) == "- ") v = substr(line, 3)
+      else if (match(line, /^[A-Za-z0-9_-]+:( |$)/)) { v = substr(line, RLENGTH + 1); open = (v == "") }
+      else { print NR ": not a key or an entry"; next }
+      if (v == "") next
+      if (substr(v, 1, 1) == "\"") {
+        r = substr(v, 2); gsub(/\\\\/, "", r); gsub(/\\"/, "", r)
+        if (index(r, "\\")) print NR ": an escape other than \\\" or \\\\"
+        else if (r == "" || index(r, "\"") != length(r)) print NR ": unclosed or unescaped quote"
+        next
+      }
+      for (i = 1; i <= length(marks); i++)
+        if (index(v, substr(marks, i, 1))) { print NR ": " substr(marks, i, 1) " outside double quotes"; next }
+    }
+    END { if (NR > 1 && !closed) print "front matter not closed" }' "$f")
+  if [ -z "$out" ]; then ok; else bad "$(printf '%s' "$out" | tr '\n' ';')"; fi
 done
 
 # The lead runs its scripts by the paths its allowed-tools name.

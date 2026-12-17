@@ -1,8 +1,13 @@
 ---
 name: bunker-maintenance
-description: Creates, checks and repairs Bunker memory (the record of the human's work with their agents, on this machine or in a private GitHub repository), moves it to GitHub, and checks the host's bunker install. Use when the human, in their own words in any language, asks to set up, check, repair, share or move Bunker memory or to use it from a phone or another computer, or to remove its Claude Code rules, or says they updated bunker; when coord says bunker is new on this computer; and when coord, coord doctor or the lead digest says there is no Bunker memory, the repository does not exist, or it has no 🎯 mission label. Never for a yes to another question, or for reading or writing Missions, Tasks, notes or states (bunker-memory).
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/skills/bunker-memory/scripts/coord *) Bash(${CLAUDE_SKILL_DIR}/../bunker-memory/scripts/coord *)
-metadata: { "openclaw": { "requires": { "anyBins": ["gh", "curl"] } } }
+description: "Creates, checks and repairs Bunker memory (the record of the human's work with their agents, on this machine or in a private GitHub repository), moves it to GitHub, and checks the host's bunker install. Use when the human, in their own words in any language, asks to set up, check, repair, share or move Bunker memory or to use it from a phone or another computer, or to remove its Claude Code rules, or says they updated bunker; when coord says bunker is new on this computer; and when coord, coord doctor or the lead digest says there is no Bunker memory, the repository does not exist, or it has no 🎯 mission label. Never for a yes to another question, or for reading or writing Missions, Tasks, notes or states (bunker-memory)."
+allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/skills/bunker-memory/scripts/coord *) Bash(${CLAUDE_SKILL_DIR}/../bunker-memory/scripts/coord *)"
+metadata:
+  openclaw:
+    requires:
+      anyBins:
+        - gh
+        - curl
 ---
 
 # Bunker maintenance

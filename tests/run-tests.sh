@@ -784,11 +784,6 @@ if [ -z "$out" ]; then ok; else bad "a documented gh command does not name the r
 name=connector-no-placeholder out=$(grep -nE 'OWNER|<your|chatgpt@<' "$here/../plugins/bunker/skills/bunker-memory/connector.md" || true)
 if [ -z "$out" ]; then ok; else bad "connector.md has a placeholder the human would edit: $out"; fi
 
-# A plain YAML value with ": " or " #" in it breaks strict parsers (Codex,
-# the ChatGPT desktop app), which then skip the skill without a word.
-name=skill-frontmatter-plain out=$(awk 'FNR==1{n=0} /^---$/{n++; next} n==1 && /^[a-z-]+: [^"'"'"'{>|]/ { v=$0; sub(/^[a-z-]+: /, "", v); if (v ~ /: / || v ~ / #/) print FILENAME ": " $1 }' "$here"/../plugins/bunker/skills/*/SKILL.md)
-if [ -z "$out" ]; then ok; else bad "SKILL.md frontmatter value needs quoting or rewording: $out"; fi
-
 # context-check: local lint of the durable-memory layer; no gh calls.
 ctx_entry() { # dir rel type source verified status [extra-line]
   mkdir -p "$(dirname "$1/$2")"
@@ -5300,15 +5295,28 @@ has '^ask +public: anyone can read'
 # OpenClaw loads a skill only when the binaries its front matter requires are
 # there: bunker-memory and bunker-maintenance need gh or curl to fetch coord, and bunker (the lead)
 # needs one of claude and openclaw, the two hosts its procedures cover (every
-# binary in bins, at least one in anyBins).
+# binary in bins, at least one in anyBins). The front matter writes
+# metadata as indented lines; gate prints every line of
+# metadata.openclaw.requires, the key itself included, as its dotted path
+# (with =value for a key that has one, and " - item" for a list entry), so
+# a key added there, a list or not, changes what it prints.
 name=openclaw-gate
-gate() { sed -n '2,/^---$/p' "$root/skills/$1/SKILL.md" | sed -n 's/^metadata: //p' | jq -c '.openclaw.requires' 2>/dev/null; }
+gate() {
+  awk 'NR == 1 { next } /^---$/ { exit }
+    /^[^ ]/ { m = ($0 == "metadata:"); next }
+    !m { next }
+    { match($0, /^ */); d = RLENGTH / 2; l = substr($0, RLENGTH + 1); gsub(/"/, "", l) }
+    substr(l, 1, 2) == "- " { e = p " - " substr(l, 3) }
+    substr(l, 1, 2) != "- " { k[d] = l; sub(/:.*/, "", k[d]); p = k[1]; for (i = 2; i <= d; i++) p = p "." k[i]
+      e = p; x = l; sub(/^[^:]*:[ ]*/, "", x); if (x != "") e = p "=" x }
+    p == "openclaw.requires" || index(p, "openclaw.requires.") == 1 { printf "%s;", e }' "$root/skills/$1/SKILL.md"
+}
 out=$(gate bunker-memory)
-if [ "$out" = '{"anyBins":["gh","curl"]}' ]; then ok; else bad "bunker-memory is not gated on gh or curl, which fetch coord"; fi
+if [ "$out" = 'openclaw.requires;openclaw.requires.anyBins;openclaw.requires.anyBins - gh;openclaw.requires.anyBins - curl;' ]; then ok; else bad "bunker-memory is not gated on gh or curl, which fetch coord"; fi
 out=$(gate bunker-maintenance)
-if [ "$out" = '{"anyBins":["gh","curl"]}' ]; then ok; else bad "bunker-maintenance is not gated on gh or curl, which fetch coord"; fi
+if [ "$out" = 'openclaw.requires;openclaw.requires.anyBins;openclaw.requires.anyBins - gh;openclaw.requires.anyBins - curl;' ]; then ok; else bad "bunker-maintenance is not gated on gh or curl, which fetch coord"; fi
 out=$(gate bunker)
-if [ "$out" = '{"anyBins":["claude","openclaw"]}' ]; then ok; else bad "bunker (the lead) is not gated on claude or openclaw"; fi
+if [ "$out" = 'openclaw.requires;openclaw.requires.anyBins;openclaw.requires.anyBins - claude;openclaw.requires.anyBins - openclaw;' ]; then ok; else bad "bunker (the lead) is not gated on claude or openclaw"; fi
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

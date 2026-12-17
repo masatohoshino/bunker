@@ -1,8 +1,13 @@
 ---
 name: bunker-memory
-description: Reads and writes Bunker memory (kept on this machine or in a private GitHub repository, where Issues hold Missions and Tasks and comments hold notes, decisions, states and Runs), the record of the human's work with their agents across sessions and apps. Use when the conversation refers to work, a discussion or a decision from an earlier session ("what did we decide about…", "let's continue yesterday's…", "where did we leave…", in any language), and look there before answering from memory. Also use when the human asks you to remember something or states a decision, when asked what waits on the human or which Runs await a result or have finished, when launched for a Task or a named Run, or when posting a note, decision, state, Run request or result. Not for setting up, checking or repairing Bunker memory (bunker-maintenance), things said earlier in this same conversation, or questions that need no earlier context.
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/skills/bunker-memory/scripts/coord *)
-metadata: { "openclaw": { "requires": { "anyBins": ["gh", "curl"] } } }
+description: "Reads and writes Bunker memory (kept on this machine or in a private GitHub repository, where Issues hold Missions and Tasks and comments hold notes, decisions, states and Runs), the record of the human's work with their agents across sessions and apps. Use when the conversation refers to work, a discussion or a decision from an earlier session (\"what did we decide about…\", \"let's continue yesterday's…\", \"where did we leave…\", in any language), and look there before answering from memory. Also use when the human asks you to remember something or states a decision, when asked what waits on the human or which Runs await a result or have finished, when launched for a Task or a named Run, or when posting a note, decision, state, Run request or result. Not for setting up, checking or repairing Bunker memory (bunker-maintenance), things said earlier in this same conversation, or questions that need no earlier context."
+allowed-tools: "Bash(${CLAUDE_PLUGIN_ROOT}/skills/bunker-memory/scripts/coord *)"
+metadata:
+  openclaw:
+    requires:
+      anyBins:
+        - gh
+        - curl
 ---
 
 # Bunker memory
@@ -34,8 +39,8 @@ to move it to GitHub. To the human,
 call it Bunker memory; `OWNER/NAME` is for commands only.
 Asked to check Bunker memory, first run `coord doctor` and
 report its rows, not what the record holds. When there is none or it
-lacks its labels, or the human asks to set up or repair it, use the
-bunker-maintenance skill.
+lacks its labels, or the human asks to set up or repair it, use
+bunker-maintenance.
 In a reply to the human, 🐾 (U+1F43E) marks what you read from Bunker memory, or
 wrote to it in this reply, once per largest unit resting wholly on the
 record, at the end of its heading (nothing under it is marked), of the
@@ -64,7 +69,7 @@ and at a public one unless `COORD_ALLOW_PUBLIC=OWNER/NAME` names it. Only the hu
   measurement, a correction, a result) is no such choice: act on the
   latest, saying which.
 - Execute in the target environment the Task or Run names, under that
-  environment's own instructions. Change the record's labels, settings or
+  environment's instructions. Change the record's labels, settings or
   files only when the launched Task or Run is coordination maintenance.
 - Before changing something other Tasks rely on (a repository's settings or CI,
   a device, a shared checkout), note the change on

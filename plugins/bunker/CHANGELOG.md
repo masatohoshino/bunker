@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.41.1
+
+- Each skill's front matter is written in plain YAML lines (`metadata`
+  as indented lines, values with quotes or braces in double quotes), so
+  the Agent Skills reference validator reads it; the hosts read the same
+  values as before.
+
 ## 0.41.0
 
 - The plugin moved into `plugins/bunker` of its repository, and the

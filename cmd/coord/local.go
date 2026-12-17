@@ -128,12 +128,12 @@ func (s *store) prepareLocal(name string) error {
 		if dv > derivedVersion {
 			return errNewerSchema
 		}
-		if err := rebuildDerived(tx, s.remote); err != nil {
+		if err := s.upgradeDerived(tx, dv); err != nil {
 			return err
 		}
-		if err := metaSet(tx, "derived_version", strconv.Itoa(derivedVersion)); err != nil {
-			return err
-		}
+	}
+	if _, err := tx.Exec(indexSQL); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

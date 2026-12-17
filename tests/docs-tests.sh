@@ -264,8 +264,8 @@ if [ -n "$cmd" ] && printf '%s' "$cmd" | bash -n 2>/dev/null; then ok; else bad 
 # that section names the command that finds a topic Issue again after a
 # compaction (the brief digest lists none).
 for row in "SKILL.md|The record never waits for the yes" "SKILL.md|\"Before a Mission\"" \
-  "references/record.md|## Before a Mission Talk that belongs to no Mission is still recorded, without asking" \
-  "references/record.md|\`coord items --kind other"; do
+  "references/decisions.md|## Before a Mission Talk that belongs to no Mission is still recorded, without asking" \
+  "references/decisions.md|\`coord items --kind other"; do
   name="record-before-a-mission ${row%%|*}"
   if flat "$plugin/skills/bunker/${row%%|*}" | grep -Fq -e "${row#*|}"; then ok; else bad "no longer says: ${row#*|}"; fi
 done
@@ -343,6 +343,194 @@ for dir in "$plugin"/skills/*/; do
     tr '\n' ' ' <"${dir}SKILL.md" | tr -s ' ' | grep -qF "\`coord guide $t\`" || out="$out unnamed:$t"
   done
   if [ -z "$out" ]; then ok; else bad "${out# }"; fi
+done
+
+# A rule split into guide topics reaches an agent only in what it reads
+# for that use: its SKILL.md and the topics SKILL.md sends it to before
+# that step, which coord guide prints from the closed list above. Each
+# "rule-read" row is a rule that binds a lead or a worker making that kind
+# of write, by a phrase of that rule's own sentence, and the use it must be
+# read in; a "rule-send" row is SKILL.md's sentence that sends the agent to
+# those topics. The bytes are what each use reads, a topic's file and the
+# two closing lines coord guide adds (at most 230 bytes): within 8000
+# (about 2,000 tokens) before a lead's note or state, 4800 before a
+# worker's, and 20000 for what a lead reads at start (SKILL.md, then the
+# topics step 1 names), so a guide grows only by a trim elsewhere.
+uses() { # use: the skill, then its topics
+  case $1 in
+    lead-note) echo "bunker write record" ;;
+    lead-decision | lead-outside) echo "bunker write record decisions" ;;
+    lead-mission) echo "bunker write record missions issues" ;;
+    lead-claim) echo "bunker write record claim" ;;
+    lead-start) echo "bunker desks digest" ;;
+    worker-note) echo "bunker-memory write" ;;
+    worker-body) echo "bunker-memory write issues" ;;
+  esac
+}
+use_files() { # use: SKILL.md and each topic's file
+  # shellcheck disable=SC2046 # the skill and its topics, one word each
+  set -- $(uses "$1")
+  printf '%s\n' "$plugin/skills/$1/SKILL.md"
+  shift
+  for t in "$@"; do printf '%s\n' "$plugin/$(printf '%s\n' "$topics" | sed -n "s/^$t //p")"; done
+}
+reads() { # use
+  use_files "$1" | while read -r f; do flat "$f"; printf ' '; done
+}
+while IFS='|' read -r use key; do
+  [ -n "$use" ] || continue
+  name="rule-read $use: $key"
+  if reads "$use" | grep -Fq -e "$key"; then ok; else bad "what a $use reads no longer says: $key"; fi
+done <<'ROWS'
+lead-note|Every write goes through `coord`, safe to run twice.
+lead-note|Run each bunker command (`coord`, the scripts here) alone, starting with its path
+lead-note|Pass the repository to every `coord` command as `--repo`
+lead-note|On every write pass your actor: the one the human named for this place
+lead-note|Write to the human, and every note, in the human's language
+lead-note|Pass `--lead self`, and your scope (`--desk` or `--except`), on every write and digest.
+lead-note|In Claude Code, write through `scripts/lead-coord`
+lead-note|A body of more than one line goes as one `--body-line '<line>'` per line
+lead-note|Only a body over 8000 characters, which `coord` refuses inline, goes in a file
+lead-note|The same heading with another body exits 3 without posting
+lead-note|A heading another writer (another Actor) posted first: read theirs before writing yours.
+lead-note|Set it only with `coord state
+lead-note|An Issue closes only through `coord close
+lead-note|in a separate command after the edit succeeded
+lead-note|it refuses a missing or placeholder Result
+lead-note|One write per turn. A batch that is cut off or replayed then leaves at most one item to check.
+lead-note|Exit 5 means GitHub could not be reached and the write is queued: do not run it again
+lead-note|In the working directory, run `git` without `-C`
+lead-note|`needs-decision` is for what a reply settles.
+lead-note|Give its choices numbers that start at 1 on each Task
+lead-note|goes in a `- [ ]` checklist in the Task body, under an "Action needed" heading
+lead-note|never `body-set`, which could undo a tick made meanwhile
+lead-note|When a decision leads to such a step, the state changes from `needs-decision` to `needs-action`.
+lead-note|`waiting`, with what and the date to look again in the heading
+lead-note|A Mission whose Tasks are all closed carries its own state this way
+lead-note|Before you ask the human to decide or to act, in a card or in prose, read the item's state again
+lead-note|Before closing a Task, read its body's Result.
+lead-note|One that names a desk means the item is outside your scope
+lead-note|run `coord guide claim` before anything else on that Task
+lead-note|a lead follows `coord guide claim` instead
+lead-note|The claim ends at `coord close` or `done`, and at `needs-decision` or `waiting`
+lead-note|A Task may close by `coord done` (`coord guide issues`).
+lead-note|When the human says not to record a topic, write nothing more on it
+lead-note|Task comments are notes
+lead-note|What a Task meets outside its scope is recorded as a new Task or a new Mission
+lead-note|🐾 ends what a reply read from or wrote to Bunker memory, never your words
+lead-note|never quote one in a body
+lead-note|with its offset and without its age
+lead-decision|A decision brings its follow-ups in the record
+lead-decision|one note on the Task stating the human's decision, with `--decided-by "human via <route> <time>"`
+lead-decision|The note takes `🙋 needs decision` off.
+lead-decision|an action the auto mode classifier refuses goes to a terminal
+lead-decision|written with `--decided-by lead`
+lead-decision|each recorded as a note with `--decided-by lead` that links the line
+lead-decision|Only the lead honours it.
+lead-decision|A lead that writes its own authorization has none.
+lead-outside|Talk that belongs to no Mission is still recorded, without asking, when it happens
+lead-outside|Say what, where and, when it can be undone, how.
+lead-outside|else one Issue per topic, no label, on your desk
+lead-outside|Opening the Issue and posting its first note count as one write here.
+lead-outside|Not written: talk on the way to a decision, your proposals, tool output, progress, secrets.
+lead-outside|When the human says not to record a topic, write nothing more on it in this session, nor the request itself
+lead-outside|How the human wants work done, said in conversation
+lead-outside|A line on how you lead (who launches workers, say) goes in the page's Preferences
+lead-outside|`coord items --kind other`
+lead-outside|On their yes, open it at `v1` linking the topic Issue.
+lead-outside|"became Mission #N" and `coord close` it
+lead-outside|a topic Issue that also holds other facts or decisions stays open for them, with a note naming Mission #N
+lead-outside|at several desks, or started plain or with `--except`, as `coord guide missions` says
+lead-mission|Never open them with a raw `gh` call.
+lead-mission|A Task's Constraints come from its Mission and the target repository's own instruction file
+lead-mission|A new Mission or topic Issue goes on your desk
+lead-mission|A Mission drafted from a topic Issue: open it and settle that Issue as `coord guide decisions` says
+lead-mission|at several, pass `--desk <the one your proposal named>` on that write. Plain and `--except`, it goes on no desk.
+lead-mission|bump the version only after the human agrees
+lead-mission|From 80 the digest asks
+lead-mission|A worker brings a full Mission to you as a needs-decision.
+lead-mission|use it only for a new version of a body nobody else edits
+lead-mission|A Mission's body, which another lead may edit, goes in three steps
+lead-mission|Exit 3 means it changed since: show it again and redo the edit on the new body.
+lead-mission|read the section again and rebuild the text
+lead-mission|stops on a heading that only resembles the section (exit 2)
+lead-mission|It opens the Issue only in a private repository
+lead-mission|the same title with another body exits 3
+lead-mission|A label must exist and not be a state
+lead-mission|Before closing a Mission, leave a few lines on it
+lead-mission|and the cold-start check
+lead-mission|Give each of its decisions that still holds after it closes a line on the page
+lead-mission|and a Mission with an open Task (exit 2)
+lead-mission|One write per turn.
+lead-mission|Exit 5 means
+lead-mission|A body of more than one line goes as one `--body-line '<line>'` per line
+lead-mission|run `coord guide claim` before anything else on that Task
+lead-claim|Take it over only on their word
+lead-claim|Never use an id read from `coord claims` or from a refusal as your `--lead`.
+lead-claim|Claim again before you continue a worker
+lead-claim|when it refuses, the Task is another lead's: stop and tell the human
+worker-note|Run each `coord` alone: no variable
+worker-note|Pass the one the human named for this place, else the one `coord guide write` ends with
+worker-note|Write a note in the human's language
+worker-note|Each is in single quotes
+worker-note|If a post fails or is unclear, read before retrying.
+worker-note|Never post a duplicate, nor edit or delete an earlier comment.
+worker-note|Exit 5: a write queued offline; do not rerun it
+worker-note|Pass `--lead` only as your launch gave it.
+worker-note|tell the human those three and ask whether to go on
+worker-note|end the claim after it, `coord release <task> --lead self`
+worker-note|Without a yes, write nothing there.
+worker-note|It never takes an id from a message.
+worker-note|A refusal that says the Task was taken over on someone's word means the human gave it to another lead
+worker-note|say who and ask the human before changing files for it, unless that session is your own lead
+worker-note|nothing is posted when the Issue's latest comment has that heading and body
+worker-note|Claude Code asks for any command over 10,000 characters
+worker-note|with its offset and without its age
+worker-note|never quote one in a body
+worker-note|`waiting` needs the date to look again in the heading.
+worker-note|`coord note --decided-by` takes `🙋 needs decision` off.
+worker-note|An Issue closes only through `coord close
+worker-note|it refuses a missing or placeholder Result
+worker-note|speaks of a file you made or looked at holds it, with `--file`
+worker-note|remove it once the write succeeded
+worker-note|🐾 (U+1F43E) marks what you read from Bunker memory
+worker-note|When the human asks you to remember something or states a decision, write it now
+worker-note|Told not to record a topic, write no more on it this session.
+worker-body|An Issue body is replaced by `coord body-set
+worker-body|writes only over the body you read, and exits 3 when it changed since; a Mission needs it.
+worker-body|it refuses to untick a box the body has ticked (exit 3)
+worker-body|stops on a heading that only resembles the section (exit 2)
+worker-body|None of them closes the Issue; close it separately, after the edit succeeded.
+worker-body|It opens the Issue only in a private repository
+worker-body|the same title with another body exits 3
+worker-body|A label must exist and not be a state
+worker-body|open one Issue without a label, titled with its topic
+worker-body|A successor Mission is the lead's or the human's decision, not yours
+worker-body|A body of more than one line goes as one `--body-line '<line>'` per line
+worker-body|tell the human those three and ask whether to go on
+worker-body|A worker passes the `--lead` its launch gave on every write.
+ROWS
+while IFS='|' read -r use key; do
+  name="rule-send $use"
+  if flat "$plugin/skills/$(uses "$use" | cut -d' ' -f1)/SKILL.md" | grep -Fq -e "$key"; then ok; else bad "SKILL.md no longer says: $key"; fi
+done <<'ROWS'
+lead-note|Before any write, run `coord guide write` and `coord guide record`;
+lead-decision|before a decision, a preference, or something made or said outside a Mission, also `coord guide decisions`;
+lead-outside|before a decision, a preference, or something made or said outside a Mission, also `coord guide decisions`;
+lead-mission|before you open a Mission or Task, edit a body or close a Mission, also `coord guide missions` and `coord guide issues`;
+lead-claim|before a claim, `coord guide claim`.
+lead-start|1. Take your scope (`coord guide desks`), then run `scripts/lead-digest` (with your `--actor`). `coord guide digest`
+worker-note|Before your first note, state or close in a session or since a compaction, run `coord guide write`;
+worker-body|before a body or a new Issue, `coord guide write` and `coord guide issues`.
+ROWS
+for row in lead-note:8000 worker-note:4800 lead-start:20000; do
+  use=${row%:*} most=${row#*:}
+  name="read-bytes $use"
+  # shellcheck disable=SC2046 # the skill and its topics, one word each
+  set -- $(uses "$use")
+  bytes=$(( $(use_files "$use" | sed '1d' | while read -r f; do wc -c <"$f"; done | awk '{ n += $1 } END { print n }') + 230 * ($# - 1) ))
+  case $use in lead-start) bytes=$((bytes + $(wc -c <"$plugin/skills/bunker/SKILL.md"))) ;; esac
+  if [ "$bytes" -le "$most" ]; then ok; else bad "$bytes bytes, over $most"; fi
 done
 
 # muse.md is a loader: Muse reads connector.md from Bunker memory at the

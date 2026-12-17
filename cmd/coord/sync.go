@@ -1038,6 +1038,7 @@ func (s *store) syncFull() error {
 			`delete from event where id not in (select event from outbox)`,
 			`delete from remote_ref where event not in (select id from event)`,
 			`delete from item_ref where item not in (select item from event)`,
+			`delete from commit_detail`,
 			// In the scratch cache's order, after the queued writes, as a
 			// sync into the emptied cache would have added them.
 			`insert into event(id, item, kind, actor, origin, at, data)
@@ -1087,7 +1088,7 @@ func (s *store) syncFullInPlace() error {
 			`delete from remote_ref where event not in (select id from event)`,
 			`delete from item_ref where item not in (select item from event)`,
 			`delete from sync_mark`,
-			`delete from item`, `delete from note`, `delete from link`, `delete from context_entry`,
+			`delete from item`, `delete from note`, `delete from link`, `delete from context_entry`, `delete from commit_detail`,
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				return err

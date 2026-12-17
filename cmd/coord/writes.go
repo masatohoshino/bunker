@@ -74,7 +74,7 @@ func hasMarkerFile(b []byte) bool { return hasMarker(string(b)) }
 // what checkBody refuses, a blank file, and a header line coord writes.
 func noteBody(path string) []byte {
 	b := checkBody(path)
-	nonblank(path, b)
+	nonblank(bodyWhere(), b)
 	// coord writes the header block; a body that starts with one would get two.
 	if noteHeaderRx.MatchString(strings.SplitN(string(b), "\n", 2)[0]) {
 		die(bodyWhere() + " starts with a header line; coord writes the header (--actor, --decided-by), so start the body after it")
@@ -91,9 +91,9 @@ func checkBody(path string) []byte {
 	}
 	b := readFile(path)
 	if hasMarkerFile(b) {
-		die(path + " contains a literal Run marker; describe the expected result instead (OPERATE §9)")
+		die(bodyWhere() + " contains a literal Run marker; describe the expected result instead (OPERATE §9)")
 	}
-	noMention(path, string(b))
+	noMention(bodyWhere(), string(b))
 	return b
 }
 
@@ -562,6 +562,13 @@ func awkLines(s string) []string {
 func cmdNote() {
 	issue := arg(0)
 	needIssue(issue)
+	build, b := prepNote()
+	postNote(issue, build, b, false)
+}
+
+// prepNote checks a note's options and body before anything is read, and
+// gives the note as written with a body (build) and the body read (b).
+func prepNote() (build func([]byte) string, b []byte) {
 	// A state note may be its heading alone (cmdState sets stateWord).
 	if bodyFile == "" && stateWord == "" {
 		die("note needs --body-file")
@@ -571,7 +578,6 @@ func cmdNote() {
 	oneLine("--decided-by", decidedBy)
 	noMention("--key", hereString(key))
 	noMention("--decided-by", hereString(decidedBy))
-	var b []byte
 	if bodyFile != "" {
 		b = noteBody(bodyFile)
 	}
@@ -601,7 +607,7 @@ func cmdNote() {
 	}
 	// The note as written, with the body b: the files --file named are kept
 	// only once the --key comparison lets it be posted.
-	build := func(b []byte) string {
+	build = func(b []byte) string {
 		var t strings.Builder
 		t.WriteString("<!-- coord:v1 kind=note")
 		if run != "" {
@@ -640,8 +646,24 @@ func cmdNote() {
 		}
 		return t.String()
 	}
+	return build, b
+}
+
+// postNote posts the note prepNote built, unless it is there already: with
+// --key, as the Issue's latest comment, or, with thread, anywhere in the
+// thread (coord done, whose rerun finds its note under comments posted
+// since).
+func postNote(issue string, build func([]byte) string, b []byte, thread bool) {
 	if key != "" {
 		cs := comments(issue)
+		for _, c := range cs {
+			cb, isStr := jGet(c, "body").(string)
+			if h := heading(cb); thread && isStr && h != nil && *h == key && sameText(cb, validUTF8([]byte(build(asShownIn(b, cb))))) {
+				fmt.Printf("note \"%s\" is on #%s already: comment %s; not posted again\n", key, issue, jRawOr(jGet(c, "id"), ""))
+				decided(issue)
+				return
+			}
+		}
 		var latest interface{}
 		var maxID float64
 		for _, c := range cs {
@@ -913,7 +935,11 @@ func cmdClose() {
 	default:
 		die("--reason is completed or not-planned, got '" + r + "'")
 	}
-	current := issueJSON(issue)
+	closeIssue(issue, r, issueJSON(issue))
+}
+
+// closeIssue closes an Issue as current, a read of it just before, shows it.
+func closeIssue(issue, r string, current map[string]interface{}) {
 	if _, pr := current["pull_request"]; pr {
 		die("#" + issue + " is a pull request, not an Issue")
 	}
@@ -931,28 +957,7 @@ func cmdClose() {
 		}
 	}
 	L := linesOf(bodyOf(current))
-	head := headsOf(L)
-	result := "missing"
-	for i, l := range L {
-		if !head[i] || !resultHeadRx.MatchString(l) {
-			continue
-		}
-		var keep []string
-		for k, x := range L[i+1:] {
-			if head[i+1+k] {
-				break
-			}
-			if nonBlankRx.MatchString(x) {
-				keep = append(keep, x)
-			}
-		}
-		t := trimWS(strings.Join(keep, "\n"))
-		result = "ok"
-		if t == "" || placeholderRx.MatchString(t) {
-			result = "placeholder"
-		}
-		break
-	}
+	result := resultState(L)
 	if result == "missing" && openFence(L) {
 		errf("coord: #%s has no Result outside a code block that is never closed; close the block with body-set first\n", issue)
 		exit(3)
@@ -993,17 +998,42 @@ func cmdClose() {
 	releaseDone(issue, "it is closed")
 }
 
+// resultState says what the Result section of a body's lines L holds:
+// "ok", "placeholder" (empty, or one line in parentheses) or "missing".
+func resultState(L []string) string {
+	head := headsOf(L)
+	for i, l := range L {
+		if !head[i] || !resultHeadRx.MatchString(l) {
+			continue
+		}
+		var keep []string
+		for k, x := range L[i+1:] {
+			if head[i+1+k] {
+				break
+			}
+			if nonBlankRx.MatchString(x) {
+				keep = append(keep, x)
+			}
+		}
+		if t := trimWS(strings.Join(keep, "\n")); t == "" || placeholderRx.MatchString(t) {
+			return "placeholder"
+		}
+		return "ok"
+	}
+	return "missing"
+}
+
 // setBody replaces an Issue body in one step that cannot blank or close it:
 // the file must have content, the edit is a single PATCH of the body field,
 // and the body must read back as written. Closing stays a separate,
-// deliberate step.
-func setBody(issue, path string, b []byte, current map[string]interface{}) {
+// deliberate step. It gives the Issue as it read it last.
+func setBody(issue, path string, b []byte, current map[string]interface{}) map[string]interface{} {
 	nonblank(path, b)
 	text := validUTF8(b)
 	was := len(bodyOf(current))
 	if sameText(bodyOf(current), text) {
 		fmt.Printf("body of #%s already reads as written (%d bytes); not edited\n", issue, was)
-		return
+		return current
 	}
 	if _, ok := ghSend("PATCH", "repos/"+repo+"/issues/"+issue, bodyJSON(text)); !ok {
 		errf("coord: the edit of #%s reported failure; read its body before editing again\n", issue)
@@ -1015,6 +1045,7 @@ func setBody(issue, path string, b []byte, current map[string]interface{}) {
 		exit(1)
 	}
 	fmt.Printf("set body of #%s: %d bytes (was %d)\n", issue, len(bodyOf(now)), was)
+	return now
 }
 
 func cmdBodySet() {
@@ -1130,8 +1161,29 @@ func grepHeading(b []byte) bool {
 // unticked: a file built from an older read would silently undo the human's
 // tick, so that exits 3.
 func cmdSectionSet() {
+	sectionSet()
+}
+
+// sectionSet is section-set; it gives the Issue as it read it last.
+func sectionSet() map[string]interface{} {
 	issue := arg(0)
 	needIssue(issue)
+	sec, rb := sectionText()
+	current := issueJSON(issue)
+	body := sectionNew(issue, sec, rb, current, true)
+	tmp, err := os.CreateTemp("", "tmp.")
+	if err != nil {
+		die("cannot write a scratch file")
+	}
+	addScratch(tmp.Name())
+	tmp.WriteString(body)
+	tmp.Close()
+	return setBody(issue, tmp.Name(), []byte(body), current)
+}
+
+// sectionText checks --section and the body file before anything is read,
+// and gives the heading and the text.
+func sectionText() (string, []byte) {
 	sec := sedTrim(section)
 	if sec == "" {
 		die("section-set needs --section <heading>, e.g. --section 'Action needed'")
@@ -1148,12 +1200,19 @@ func cmdSectionSet() {
 		die("body file not found: " + bodyFile)
 	}
 	rb := readFile(bodyFile)
-	nonblank(bodyFile, rb)
-	noMention(bodyFile, string(rb))
+	nonblank(bodyWhere(), rb)
+	noMention(bodyWhere(), string(rb))
 	if grepHeading(rb) {
 		die(bodyWhere() + " has a '## ' heading, which would split the " + sec + " section; use '###' inside it")
 	}
-	current := issueJSON(issue)
+	return sec, rb
+}
+
+// sectionNew is the body of current with its section sec holding rb, or a
+// refusal: a heading that only resembles sec, two of them, a fence left
+// open, a ticked box unticked. With keep, the files --file named are kept
+// and linked; without, the body is only checked, and nothing is kept.
+func sectionNew(issue, sec string, rb []byte, current map[string]interface{}, keep bool) string {
 	L := linesOf(bodyOf(current))
 	var H []int
 	for i, h := range headsOf(L) {
@@ -1237,7 +1296,10 @@ func cmdSectionSet() {
 		errf("      Someone ticked them since the file was made; read the section again and rebuild the file.\n")
 		exit(3)
 	}
-	nw = trimRightWS(strings.ReplaceAll(validUTF8(takeFiles(rb)), "\r", ""))
+	if keep {
+		rb = takeFiles(rb)
+	}
+	nw = trimRightWS(strings.ReplaceAll(validUTF8(rb), "\r", ""))
 	var body string
 	if i < 0 {
 		body = trimRightWS(strings.Join(L, "\n")) + "\n\n## " + sec + "\n" + nw + "\n"
@@ -1251,14 +1313,7 @@ func cmdSectionSet() {
 			body += "\n"
 		}
 	}
-	tmp, err := os.CreateTemp("", "tmp.")
-	if err != nil {
-		die("cannot write a scratch file")
-	}
-	addScratch(tmp.Name())
-	tmp.WriteString(body)
-	tmp.Close()
-	setBody(issue, tmp.Name(), []byte(body), current)
+	return body
 }
 
 // openIssue is an open Issue (not a pull request) as issue-new compares it.

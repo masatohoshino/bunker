@@ -28,12 +28,13 @@ how to work under them.
   on every write (`coord` makes the id from the session id the host gives
   and the actor; the launch gives its workers the id `coord claim`
   printed). While a Task is claimed, `coord` refuses every other session's
-  `state`, `section-set`, `result-set`, `body-set`, `close` and `Session`
-  note on it; an append (a note, a Run request or result, a stored file, a
-  new Task) always goes through. `coord close` ends the claim, and so do
-  `needs-decision` and `waiting` set under the holder's id; `needs-action`
-  and `clear` keep it, and nothing ends it by time. A session that reads
-  in `coord show` that a lead holds a Task, live or not, says who and asks
+  `state`, `section-set`, `result-set`, `body-set`, `close`, `done` and
+  `Session` note on it; an append (a note, a Run request or result, a
+  stored file, a new Task) always goes through. `coord close` or
+  `coord done` ends the claim, and so do `needs-decision` and `waiting`
+  set under the holder's id; `needs-action` and `clear` keep it, and
+  nothing ends it by time. A session that reads in `coord show` that a
+  lead holds a Task, live or not, says who and asks
   the human before changing files for it, unless that lead is its own (it
   launched the session, or resumed it after a takeover) or the session is
   a lead whose session list shows the holder is not live (below): `coord
@@ -99,7 +100,7 @@ how to work under them.
   a choice the worker recommends, reversible and within the Mission's
   rules, and records `Decided-by: lead`. Apart from a delegation in the
   page's Settings, which only the lead honours, within the gate it names
-  (`references/record.md` of the lead skill, `bunker`), nothing else (the
+  (`references/decisions.md` of the lead skill, `bunker`), nothing else (the
   rest of the page and its entries included) grants this.
 - **Close** a Task or Mission as completed or not planned only after reading
   its Result in the body; never close while it holds the placeholder (one

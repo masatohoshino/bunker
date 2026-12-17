@@ -31,7 +31,7 @@ worker"; "Reach the human" applies as written.
   repository was renamed since the launch, pass the new name in that
   message: the launch prompt names the old one, and `coord` will not write
   through it.
-- When a Task closes, stop its session (the host table in
+- When a Task closes (`coord done`), stop its session (the host table in
   `coord guide launch`); the digest flags
   Claude Code sessions whose Task is closed. In the reply that says it
   closed, first put what the record needs from its `.proof` into the
@@ -51,7 +51,7 @@ worker"; "Reach the human" applies as written.
 
 Every message costs the human attention, so send few. Under a Mission that
 names your cell as opening and deciding its Tasks
-(`coord guide record`, "A Mission that names your cell"), first take
+(`coord guide decisions`, "A Mission that names your cell"), first take
 the next step and decide what it lets you; what is left is the human's:
 
 - At once, at any hour: only the 🔴 kind, what the human can still change

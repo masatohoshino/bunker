@@ -123,6 +123,20 @@ const usageText = `usage: coord <command> [--repo OWNER/NAME] ...
                                   only a placeholder (one line in parentheses),
                                   refuses, and so does an open Task under a
                                   Mission
+  done    <task> --body-file F [--key HEADING --note-file F [--decided-by TEXT]]
+                 [--reason completed|not-planned] [--actor A]
+                                  finish a Task in one command: post the note
+                                  keyed on HEADING unless the thread holds it,
+                                  set the Result to F and close, each as note,
+                                  result-set and close do; the Task, the
+                                  Result and its claim are checked before
+                                  anything is written. A rerun after a stop
+                                  finishes the rest; a Task closed with that
+                                  Result gets only a note it lacks. Queued
+                                  offline, it is sent as the whole command,
+                                  checked again. --note and --note-line give
+                                  the note inline, as --body and --body-line
+                                  give the Result
   doctor  [--fix [--shared-group G]]
                                   check that the repository is a Bunker memory in
                                   shape: reachable, private, Issues on, the four
@@ -185,9 +199,15 @@ const usageText = `usage: coord <command> [--repo OWNER/NAME] ...
                                   trust, the human's turn and what is due. It
                                   exits 2 when the default repository cannot be
                                   read, 1 on any other failure
-  turn                            open items on the human's turn (needs decision,
+  turn [--with-notes]             open items on the human's turn (needs decision,
                                   needs action), oldest first, each with the
-                                  note that set its state to show
+                                  note that set its state to show; with
+                                  --with-notes, that note's text but its
+                                  marker and State: under it, indented,
+                                  the notes within what the list leaves of
+                                  10000 bytes and 250 lines, a cut one
+                                  followed by the command that reads it
+                                  whole
   items   [--state open|closed|all] [--kind mission|task|other]
           [--turn human|agent|waiting] [--label L] [--parent N] [--limit N]
           [--json]                list items from the cache: #N  state  title
@@ -432,25 +452,26 @@ var (
 	outDir      string
 	ifHash      string
 	ifHashSet   bool
+	withNotes   bool
 )
 
 // commands are the commands coord runs; any other is named as unknown,
 // whether or not this machine has a record.
 var commands = strings.Fields(`status next-id show digest request result note body-set section-set result-set
-	state close store fetch issue-new context-check page-line doctor sync push init export remote turn items find
+	state close done store fetch issue-new context-check page-line doctor sync push init export remote turn items find
 	lead-digest claim release claims desk-move desk-rename desk-take desk-drop desk-free version session-start mcp
 	guide help -h --help`)
 
 // The commands whose first argument is an Issue number.
 var issueCmds = map[string]bool{"status": true, "next-id": true, "request": true, "result": true, "note": true,
-	"body-set": true, "section-set": true, "result-set": true, "state": true, "close": true, "store": true,
+	"body-set": true, "section-set": true, "result-set": true, "state": true, "close": true, "done": true, "store": true,
 	"claim": true, "release": true}
 
 // The commands a lead runs that take --desk and --except: its writes, and its
 // digest. The desk commands take them and ignore them: the desks named say
 // which.
 var deskCmds = map[string]bool{"request": true, "result": true, "note": true, "body-set": true, "section-set": true,
-	"result-set": true, "state": true, "close": true, "store": true, "issue-new": true, "claim": true, "release": true,
+	"result-set": true, "state": true, "close": true, "done": true, "store": true, "issue-new": true, "claim": true, "release": true,
 	"lead-digest": true, "desk-move": true, "desk-rename": true, "desk-take": true, "desk-drop": true, "desk-free": true}
 
 // bodyFromText puts --body's text in a scratch file, read from then on as
@@ -487,6 +508,9 @@ func bodyFromText() {
 var bodyInline bool
 
 func bodyWhere() string {
+	if bodyNamed != "" {
+		return bodyNamed
+	}
 	if bodyInline && bodyLines != nil {
 		return "--body-line"
 	}
@@ -495,6 +519,9 @@ func bodyWhere() string {
 	}
 	return bodyFile
 }
+
+// valueOpts are the options that take a value, each between spaces.
+const valueOpts = " --repo --body-file --body --body-line --run --status --actor --supersedes --next --since --active-since --limit --max-age --key --decided-by --section --reason --title --parent --label --source --type --out --issue --github --state --kind --turn --until --name --shared-group --lead --missions --import --claude-sessions --openclaw-sessions --file --if-hash --desk --except --to --note --note-line --note-file "
 
 // Scratch files of one invocation, removed on exit.
 var scratch []string
@@ -506,6 +533,7 @@ func exit(code int) {
 		code = leadExit(code)
 	}
 	finishWrite(code)
+	closeStores()
 	for _, p := range scratch {
 		os.RemoveAll(p)
 	}
@@ -535,7 +563,7 @@ func main() {
 	if cmdName != "" && !slices.Contains(commands, cmdName) {
 		die("unknown command " + cmdName + "; coord help lists the commands")
 	}
-	takesValue := " --repo --body-file --body --body-line --run --status --actor --supersedes --next --since --active-since --limit --max-age --key --decided-by --section --reason --title --parent --label --source --type --out --issue --github --state --kind --turn --until --name --shared-group --lead --missions --import --claude-sessions --openclaw-sessions --file --if-hash --desk --except --to "
+	takesValue := valueOpts
 	for i := 0; i < len(argv); i++ {
 		a := argv[i]
 		if strings.Contains(takesValue, " "+a+" ") && i+1 >= len(argv) {
@@ -554,6 +582,12 @@ func main() {
 			bodySet = true
 		case "--body-line":
 			bodyLines = append(bodyLines, val())
+		case "--note":
+			noteArg, noteSet = val(), true
+		case "--note-line":
+			noteLineOpts = append(noteLineOpts, val())
+		case "--note-file":
+			noteFile = nativePath(val())
 		case "--run":
 			runOpt = val()
 		case "--status":
@@ -631,6 +665,8 @@ func main() {
 			labelsOpt += v + "\n"
 		case "--no-sync":
 			noSync = true
+		case "--with-notes":
+			withNotes = true
 		case "--full":
 			fullOpt = true
 		case "--issue":
@@ -702,6 +738,7 @@ func main() {
 		{addMission, "--add-mission-label", cmdName == "doctor" && fix},
 		{jsonlOpt, "--jsonl", cmdName == "export"},
 		{briefOpt, "--brief", cmdName == "lead-digest"},
+		{withNotes, "--with-notes", cmdName == "turn"},
 		{missionsOpt != "", "--missions", cmdName == "lead-digest"},
 		{claudeSet, "--claude-sessions", cmdName == "lead-digest" || leadOpt == "self"},
 		{openclawSet, "--openclaw-sessions", cmdName == "lead-digest"},
@@ -710,6 +747,9 @@ func main() {
 		{deskSet, "--desk", deskCmds[cmdName]},
 		{exceptSet, "--except", deskCmds[cmdName]},
 		{toSet, "--to", cmdName == "desk-move"},
+		{noteSet, "--note", cmdName == "done"},
+		{noteLineOpts != nil, "--note-line", cmdName == "done"},
+		{noteFile != "", "--note-file", cmdName == "done"},
 	} {
 		if o.set && !o.ok {
 			die("unknown option " + o.name)
@@ -833,6 +873,13 @@ func main() {
 		checkPrivate("write")
 		inCheck = false
 		armGate()
+	case "done":
+		// done arms its gate itself, once it has read the Task.
+		resolveRepo()
+		openWrite()
+		inCheck = true
+		checkPrivate("write")
+		inCheck = false
 	case "issue-new":
 		resolveRepo()
 		openWrite()
@@ -845,6 +892,8 @@ func main() {
 		checkPrivate("write")
 	case "claims":
 		resolveRepo()
+		// The claims are read beside the check, which is judged first.
+		claimsSoon()
 		checkPrivate("read")
 	case "init", "version":
 	case "context-check":
@@ -883,6 +932,8 @@ func main() {
 		cmdState()
 	case "close":
 		cmdClose()
+	case "done":
+		cmdDone()
 	case "store":
 		cmdStore()
 	case "fetch":
@@ -942,7 +993,7 @@ func main() {
 func localMain() {
 	localSetup()
 	switch cmdName {
-	case "issue-new", "body-set", "section-set", "result-set", "close", "desk-move", "desk-rename":
+	case "issue-new", "body-set", "section-set", "result-set", "close", "done", "desk-move", "desk-rename":
 		// These need no actor, but a local event keeps the one given.
 		if a := localActor(); a != "unknown" && !actorRx.MatchString(a) {
 			needActor()
@@ -981,6 +1032,8 @@ func localMain() {
 		cmdState()
 	case "close":
 		cmdClose()
+	case "done":
+		cmdDone()
 	case "store":
 		cmdStore()
 	case "fetch":

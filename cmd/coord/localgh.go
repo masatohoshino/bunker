@@ -220,6 +220,44 @@ func stateLabels(ls []string) []string {
 
 // issueJSON is an item as GitHub sends an Issue, with the fields coord reads.
 func (s *store) issueJSON(f *fItem) obj {
+	return s.issueObj(f, s.subCounts([]string{f.key})[f.key])
+}
+
+// issuesJSON is issueJSON of each item keys names, in that order, with
+// their children counted in one query.
+func (s *store) issuesJSON(keys []string) []interface{} {
+	subs := s.subCounts(keys)
+	out := []interface{}{}
+	for _, k := range keys {
+		out = append(out, s.issueObj(s.foldItem(k), subs[k]))
+	}
+	return out
+}
+
+// subCounts is how many children each of keys has and how many of them are
+// closed, as GitHub's sub_issues_summary counts them; a key with none is
+// left out.
+func (s *store) subCounts(keys []string) map[string][2]int {
+	out := map[string][2]int{}
+	kj, _ := json.Marshal(keys)
+	rows, err := s.db.Query(`select parent, count(*), coalesce(sum(open = 0), 0) from item
+		where parent in (select value from json_each(?)) group by parent`, string(kj))
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var c [2]int
+		if rows.Scan(&k, &c[0], &c[1]) == nil {
+			out[k] = c
+		}
+	}
+	return out
+}
+
+// issueObj is issueJSON with the item's child counts given.
+func (s *store) issueObj(f *fItem, sub [2]int) obj {
 	labels := []interface{}{}
 	states := stateLabels(f.labels)
 	if sh, ok := shownStates[f.number]; ok {
@@ -237,8 +275,7 @@ func (s *store) issueJSON(f *fItem) obj {
 	if !f.open {
 		state, reason, closed = "closed", nz(f.closeReason), ghTime(f.closedAt)
 	}
-	var total, done int
-	s.db.QueryRow(`select count(*), coalesce(sum(open = 0), 0) from item where parent = ?`, f.key).Scan(&total, &done)
+	total, done := sub[0], sub[1]
 	comments := 0
 	for _, nt := range f.notes {
 		if !nt.pending && nt.id != 0 && nt.hasTxt {
@@ -282,11 +319,7 @@ func (s *store) issueList(state string) []interface{} {
 		}
 	}
 	rows.Close()
-	out := []interface{}{}
-	for _, k := range keys {
-		out = append(out, s.issueJSON(s.foldItem(k)))
-	}
-	return out
+	return s.issuesJSON(keys)
 }
 
 func (s *store) children(key string) []interface{} {
@@ -301,11 +334,7 @@ func (s *store) children(key string) []interface{} {
 		keys = append(keys, k)
 	}
 	rows.Close()
-	out := []interface{}{}
-	for _, k := range keys {
-		out = append(out, s.issueJSON(s.foldItem(k)))
-	}
-	return out
+	return s.issuesJSON(keys)
 }
 
 func (s *store) commentByID(id int64) map[string]interface{} {

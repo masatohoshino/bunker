@@ -9,7 +9,7 @@ How the lead launches a worker session and what it does right after
 - At start or takeover, report before any launch (SKILL.md, "Start or
   take over"). Launch for an open Task that has no session when the
   human asks for it; a Mission that names your cell needs no asking
-  (`coord guide record`).
+  (`coord guide decisions`).
 - Before every launch, read the page's Preferences and Settings (the
   workers' permission mode, the model table and a proof drop are there)
   and the Mission's Constraints and decisions (`coord show '#<mission>'`
@@ -22,7 +22,7 @@ How the lead launches a worker session and what it does right after
   prints the page at start; the brief one leaves Settings out, and
   `coord show BUNKER.md` reads them again.
 - Before launching on a Task, or working on it yourself, claim it
-  (`coord guide record`, "Desks"); when another lead holds it,
+  (`coord guide claim`); when another lead holds it,
   follow the refusal and ask the human (OPERATE §1, Hold). Your own work
   on a Task, with no worker, starts with `coord note <task> --key "Session
   lead-<id>"`, `<id>` a short id of your own session, with body `Session:

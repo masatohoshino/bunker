@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 digest="$here/../plugins/bunker/skills/bunker/scripts/lead-digest"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-unset CLAUDECODE COORD_INLINE_ONLY CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID COORD_ALLOW_PUBLIC COORD_ACTOR STUB_PUBLIC STUB_USER_FAIL STUB_FULL_NAME STUB_BAD_JSON STUB_OLD_NAME STUB_TOKEN STUB_NO_TOKEN STUB_OFFLINE STUB_BOARD_FAIL BUNKER_DB
+unset CLAUDECODE COORD_INLINE_ONLY CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID COORD_ALLOW_PUBLIC COORD_ACTOR STUB_PUBLIC STUB_USER_FAIL STUB_FULL_NAME STUB_BAD_JSON STUB_OLD_NAME STUB_TOKEN STUB_NO_TOKEN STUB_OFFLINE STUB_BOARD_FAIL STUB_PAGE_NO_FILES KEEP_CACHE BUNKER_DB
 # The repository is private and the token's user is "me" unless the test says so.
 export COORD_REPO=example/coord TZ=UTC LEAD_DIGEST_NOW=2026-10-10T12:00:00Z STUB_USER=me BUNKER_SYNC_REUSE=0
 export BUNKER_DIR="$work/bunker"
@@ -90,8 +90,9 @@ record() {
 run() {
   local p="$here/stub" h repo_json
   for h in ${HOSTS-claude}; do p="$p:$work/$h"; done
-  # Each run starts from an empty cache, as the digest once read GitHub alone.
-  rm -f "$STUB_DIR"/cache.db*
+  # Each run starts from an empty cache, as the digest once read GitHub
+  # alone, unless KEEP_CACHE is set.
+  [ -n "${KEEP_CACHE:-}" ] || rm -f "$STUB_DIR"/cache.db*
   record
   repo_json=$(jq -cn --arg f "${STUB_FULL_NAME:-}" 'if $f == "" then {} else {full_name: $f} end')
   out=$(PATH="$p:$work/sys" BUNKER_DB="$STUB_DIR/cache.db" STUB_REPO_JSON=$repo_json \
@@ -477,7 +478,7 @@ done
 # indented, before the human's turn so the brief one keeps it within a host's
 # cut, and, outside --brief, who changed which lines of it in the last 90
 # days (context-check's age for a line), read from every commit to
-# BUNKER.md in them (newest first, as GitHub lists them) back to the
+# BUNKER.md in them, its lines alone of each (newest first, as GitHub lists them) back to the
 # one that made it the page by adding its three section headings: of that
 # one only the added lines, and nothing of the list of entries from before the page.
 # A commit that adds only one heading, or removes the three and adds them
@@ -494,7 +495,8 @@ cat >"$STUB_DIR/page-commits.json" <<'JSON'
   "commit": {"author": {"name": "Me", "date": "2026-10-09T10:30:00Z"},
              "message": "page: reports in Japanese\n\nCo-authored-by: Claude <noreply@anthropic.com>"},
   "files": [{"filename": "BUNKER.md",
-             "patch": "@@ -11,2 +11,2 @@\n-- Reports to the human are in English. 2026-09-01 [note](https://github.com/example/coord/issues/9#issuecomment-2)\n+- Reports to the human are in Japanese. 2026-10-09 [note](https://github.com/example/coord/issues/12#issuecomment-1)\n - Ask before a public write. 2026-10-02 [note](https://github.com/example/coord/issues/5#issuecomment-6)"}]},
+             "patch": "@@ -11,2 +11,2 @@\n-- Reports to the human are in English. 2026-09-01 [note](https://github.com/example/coord/issues/9#issuecomment-2)\n+- Reports to the human are in Japanese. 2026-10-09 [note](https://github.com/example/coord/issues/12#issuecomment-1)\n - Ask before a public write. 2026-10-02 [note](https://github.com/example/coord/issues/5#issuecomment-6)"},
+            {"filename": "decisions/reports.md", "patch": "@@ -1 +1 @@\n-English\n+Japanese"}]},
  {"sha": "ccccccc3333333333333333333333333333333", "author": {"login": "me"},
   "commit": {"author": {"name": "Me", "date": "2026-10-08T09:00:00Z"}, "message": "Another file"},
   "files": [{"filename": "decisions/release-day.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]},
@@ -551,6 +553,12 @@ section_is '== Changes to the page (last 90 days)' '2026-10-09 10:30 +00:00, 25 
     +- Reports to the human are in English. 2026-09-01 [note](https://github.com/example/coord/issues/9#issuecomment-2)'
 out=$(cat "$STUB_DIR/calls.log")
 has 'commits\?path=BUNKER\.md&since=2026-07-12T12:00:00Z'
+# A commit GitHub answered once without its files shows no lines, and is
+# not kept: the next digest reads it again and shows them.
+STUB_PAGE_NO_FILES=1 run
+lacks '^    \+- Reports to the human are in Japanese\.'
+KEEP_CACHE=1 run
+has '^    \+- Reports to the human are in Japanese\.'
 : >"$STUB_DIR/calls.log"
 run --brief
 section_is '== Preferences (BUNKER.md)' '    - Reports to the human are in Japanese. 2026-10-09 [note](https://github.com/example/coord/issues/12#issuecomment-1)

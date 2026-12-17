@@ -454,6 +454,25 @@ func TestFindMatchesAnyTerm(t *testing.T) {
 	}
 }
 
+// Of two notes written at one time, find shows the one a rebuild shows (the
+// lower comment id), whichever was folded first.
+func TestFindNotesAtOneTime(t *testing.T) {
+	f := newFx(t)
+	k := f.item(1, 1, "Alpha", "nothing")
+	f.note(k, 2000, 3, "gamma later comment")
+	f.note(k, 1999, 3, "gamma earlier comment")
+	g := &fGroup{key: k, notes: 2, title: "Alpha"}
+	if d := bestDoc(f.s.db, g, []string{"gamma"}, fOpts{}); d.note != "1999" {
+		t.Errorf("folded one by one, find shows note %q", d.note)
+	}
+	if err := f.s.tx(func(tx *sql.Tx) error { return rebuildDerived(tx, f.s.remote) }); err != nil {
+		t.Fatal(err)
+	}
+	if d := bestDoc(f.s.db, g, []string{"gamma"}, fOpts{}); d.note != "1999" {
+		t.Errorf("rebuilt, find shows note %q", d.note)
+	}
+}
+
 // A 0.10 cache is rebuilt on open with no network: items and notes refold,
 // context entries stay and are found.
 func TestDerivedRebuildIndexesEverything(t *testing.T) {
@@ -470,7 +489,7 @@ func TestDerivedRebuildIndexesEverything(t *testing.T) {
 	f.context("lessons/x.md", "# Ｘ entry\n")
 	// What 0.10 left: lower-cased search columns, no index, derived 1.
 	s.db.Exec(`update item set search = lower(title)`)
-	s.db.Exec(`update note set search = lower(text)`)
+	s.db.Exec(`update note set search = lower(` + noteText("note") + `)`)
 	s.db.Exec(`update context_entry set search = lower(text)`)
 	s.db.Exec(searchDropSQL)
 	metaSet(s.db, "derived_version", "1")

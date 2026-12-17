@@ -1,5 +1,115 @@
 # Changelog
 
+## 0.42.0
+
+- `coord` stays fast as the record grows. An item's child count, the
+  `#N` parents and links a sync or a write resolves, the newest
+  decisions and a local record's comment ids are looked up through
+  indexes, and `items --json` and `lead-digest` count every item's
+  children in one query. On a record of 880 Issues a sync or a write
+  spends about 2 ms instead of 165 ms resolving links; on one ten times
+  that size, a note in a local record takes 0.04 s instead of 17 s, and
+  `items --json` 0.2 s instead of 2.6 s. The first run of this version
+  adds the indexes to the existing cache or local record (under a second
+  at ten times the size, about 0.2 MB at the real size). Every output
+  stays the same.
+- A write to a long thread no longer writes every note of it again. A
+  write or a sync rewrites the Issue's own row and links, and only the
+  notes it added or changed; an edit, a deletion or a rebuild still
+  rewrites them all, and the result is the same as rewriting them all.
+  In a local record of 880 Issues, on a Task of 2,000 notes, a note took
+  0.36 s instead of 2.5 s, a state 0.69 s instead of 2.9 s and a close
+  0.37 s instead of 3.8 s; on one of 500 notes 0.1 to 0.2 s instead of
+  0.7 to 0.9 s; ten times that record gave the same. Short threads,
+  searches, `show` and `items` take the same time. Nothing in the file
+  changes. An Issue that is its own parent keeps itself as its parent
+  after a write queued offline, as a rebuild gives it, and of two notes
+  written at the same second `find` shows the one with the lower comment
+  id, whatever order they arrived in.
+- The cache and a local record are smaller, and no WAL file stays
+  beside them between commands. A note's text that the event adding it
+  holds is kept there once, each `coord` closes the file as it ends,
+  and the search index is merged once after a full rebuild. The first
+  run of this version changes the existing file in place and compacts it
+  once: on a record of 880 Issues, 177 MB with a 31 MB WAL became 149 MB
+  with none, in 1.5 s; at ten times that size, 1.67 GB became 1.44 GB
+  in 12 s, while other commands waited instead of failing. That run
+  needs about twice the file's size free on disk for a moment; when it
+  fails, the file stays as it was and a command a day later compacts it.
+  In a local
+  record of 880 Issues a short note, a state or a close then took 0.03
+  to 0.05 s instead of about 0.3 s; searches, `show` and `items` print
+  the same as before, as fast.
+- Update bunker in every agent on the computer to this version
+  together: they share the cache and the record, and once this version has run, 0.41.1 and older stop on that
+  file with `written by a newer coord; update bunker` and write nothing.
+  To go back to an older version: delete a cache once `coord doctor`
+  lists no queued write, and the older `coord` builds it again from
+  GitHub; in a local record, set `derived_version` in its `meta` table
+  to 0 with any SQLite tool, and the older `coord` rebuilds what it
+  derives from the record (8 s at 880 Issues). This version changes the
+  file again at its next run.
+- `coord claims` and `lead-digest` are faster: the cache keeps what each
+  claim's, desk holder's and page change's commit says by its SHA, so
+  they read from GitHub only the lists (live, every time) and the commits
+  not kept yet, in parallel and beside the repository check and the sync.
+  On a record of about 880 items, with the indexes above,
+  `lead-digest --brief` took 5.8 s and now 1.1 s, the full digest 10.7 s
+  and now 1.1 s, and `coord claims` 5.6 s and now 1.0 s. The output is
+  the same. A write's check still reads the claim live.
+- A read that syncs runs the repository check beside the sync; its
+  warnings and refusals are the same, and come first. One `coord` runs at
+  most 32 `gh` calls at once.
+- The procedures are split by use, so an agent reads less before a write
+  and no rule is left out. `coord guide` has five new topics: `issues`
+  (a body or a new Issue, out of `write`), and for the lead `decisions`,
+  `missions`, `desks` and `claim`, out of `record`. Before a note, a
+  state or a close a lead reads `write` and `record`, 7.9 KB instead of
+  22 KB; a worker reads `write`, 4.7 KB instead of 7.1 KB; a lead's
+  start (its skill, `desks` and `digest`) is 19.6 KB instead of 37.5 KB.
+  A decision adds `decisions`, and a new Mission or Task, a body or
+  closing a Mission adds `missions` and `issues`. When a `coord` older
+  than the skills lacks a topic, the skills say to read its file,
+  `references/<topic>.md`, instead.
+- `coord done <task>` finishes a Task in one command: the note that says
+  why (`--key` with `--note`, `--note-line` or `--note-file`, and
+  `--decided-by` for a decision), the Result (`--body`, `--body-line` or
+  `--body-file`) and the close (`--reason`), each as `note`, `result-set`
+  and `close` make it. Before anything is written it checks, once, the
+  repository, that the number is a Task (a Mission or an Issue with no
+  Mission is refused), the note, the Result and its section, and the
+  Task's claim, with `--lead`, `--desk` and `--except` as on any write.
+  Options it does not read are refused. Run again after a stop, it
+  finishes the rest: the note is not posted twice, even under comments
+  posted since, and a Task closed with that Result gets only a note the
+  thread does not hold. When GitHub cannot be reached, the whole command
+  is queued once (exit 5), and the push runs it again with every check:
+  it writes nothing a `done` would refuse then, and a refusal stops all
+  of it. A push that loses GitHub partway through keeps it queued as it
+  was, ahead of the writes queued after it, and `coord status` lists it
+  as `done`. Where the three commands made 18 `gh` calls on a claimed
+  Task (15 on one with no claim), it makes 14 (12). The skills close a
+  Task with it.
+- A note or body whose text is refused (an @mention, a marker, or no
+  text) is named as `--body` or `--note`, as it was given, instead of
+  the path of a temporary file.
+- `coord turn --with-notes` reads the human's turn in one command: under
+  each item's `show note <id>` line, the text of the note that set its
+  state, without its marker and `State:` line, indented eight spaces so
+  no line of it passes for one of `turn`'s, with `show`'s source marks on
+  that line; a note with no other text says so.
+  Any line break (VT, FF, NEL, LS, PS too) starts an indented line, and
+  any other control character but a tab shows as U+FFFD. The notes share
+  what the list leaves of 10,000 bytes and 250 lines (Codex keeps 10 KiB
+  and 256 lines of a command's output); a cut note is followed by the
+  command that reads it whole, a list that leaves no room prints alone
+  with a line saying so, and an item with no note that set its state
+  names its latest comment. On a record of 888 Issues with 10 items on
+  the human's turn, `turn` and ten `show`s took 11 commands, 18 `gh`
+  calls and 1.3 s; `turn --with-notes` takes one, 9 and 0.9 s. Without
+  the option `turn` prints the same as before. The lead's digest
+  procedure reads the turn with it.
+
 ## 0.41.1
 
 - Each skill's front matter is written in plain YAML lines (`metadata`

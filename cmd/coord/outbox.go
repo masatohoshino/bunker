@@ -111,7 +111,9 @@ func beforeGH(args []string, stdin []byte) {
 	if !inCheck && deferOffline != "" {
 		queueOffline(deferOffline)
 	}
-	if !mutating(args) {
+	// coord done records each step's write; a call it makes before them
+	// (a claim taken over) is none.
+	if !mutating(args) || cmdName == "done" {
 		return
 	}
 	// A file kept before the text changes no text: a replay stores it again
@@ -157,8 +159,7 @@ func beforeGH(args []string, stdin []byte) {
 		changed = true
 	}
 	if changed {
-		cache.db.Exec(`update event set data = ? where id = ?`, encodeData(d), outEv.id)
-		cache.refold(outEv.item)
+		cache.refine(outEv)
 	}
 }
 
@@ -241,6 +242,10 @@ func openWrite() {
 
 // replayArgs is this command as a queued event keeps it.
 func replayArgs() map[string]interface{} {
+	// coord done read it before its steps changed what it reads.
+	if doneReplay != nil {
+		return doneReplay
+	}
 	cwd, _ := os.Getwd()
 	env := map[string]interface{}{}
 	for _, k := range replayEnv {
@@ -261,6 +266,7 @@ func replayArgs() map[string]interface{} {
 	if !bodySet {
 		add(bodyFile)
 	}
+	add(noteFile)
 	if cmdName == "store" {
 		add(nativePath(arg(1)))
 	}
@@ -282,11 +288,18 @@ func register() {
 	if outEv != nil || cache == nil {
 		return
 	}
+	// coord done records the step it is at.
+	if cmdName == "done" {
+		doneSetup()
+	}
 	kind := writeKinds[cmdName]
 	if kind == "" {
 		return
 	}
 	d := map[string]interface{}{"replay": replayArgs()}
+	if doneReplay != nil {
+		d["command"] = "done"
+	}
 	var body string
 	if bodyFile != "" {
 		if b, err := os.ReadFile(bodyFile); err == nil {
@@ -383,9 +396,14 @@ func (s *store) eventByID(id string) *ev {
 	return nil
 }
 
-func (s *store) refold(item string) {
+// refine writes e's data and refolds its item in one transaction, as every
+// change to an event is folded (foldChangedSQL).
+func (s *store) refine(e *ev) {
 	s.tx(func(tx *sql.Tx) error {
-		if err := newFoldCache(tx, s.remote).write(item); err != nil {
+		if _, err := tx.Exec(`update event set data = ? where id = ?`, encodeData(e.data), e.id); err != nil {
+			return err
+		}
+		if err := newFoldCache(tx, s.remote).write(e.item); err != nil {
 			return err
 		}
 		return fixKeys(tx)
@@ -439,6 +457,14 @@ func queueOffline(msg string) {
 	if cache == nil || outQueued {
 		return
 	}
+	// A done a push runs again stays queued as it was, where it was; the
+	// row of the step GitHub did not take goes.
+	if doneQueued != nil {
+		if outEv != nil {
+			cache.drop(outEv.id, false)
+		}
+		outEv, outSent = doneQueued, false
+	}
 	register()
 	if outEv == nil {
 		return
@@ -487,7 +513,7 @@ func firstLine(s string) string {
 // new one), its kind and the item's title; ok false when there is no event.
 func (s *store) pendingOn(id string) (where, kind, title string, ok bool) {
 	var item string
-	if s.db.QueryRow(`select item, kind from event where id = ?`, id).Scan(&item, &kind) != nil {
+	if s.db.QueryRow(`select item, `+queuedKind+` from event where id = ?`, id).Scan(&item, &kind) != nil {
 		return "", "", "", false
 	}
 	var num sql.NullInt64
@@ -500,6 +526,10 @@ func (s *store) pendingOn(id string) (where, kind, title string, ok bool) {
 	}
 	return where, kind, title, true
 }
+
+// queuedKind is the SQL for what a queued event writes: its kind, or done
+// for a coord done, which writes several.
+const queuedKind = `case when json_extract(data, '$.command') = 'done' then 'done' else kind end`
 
 // printPending shows the item a queued event writes to, on stderr.
 func (s *store) printPending(id string) {

@@ -7,7 +7,8 @@ budget"). Read it before your first `coord digest`, `status` or `show`.
 Run comments are often several kilobytes each. Do not load whole threads.
 
 1. Across the repository: `coord digest` lists the items on the human's
-   turn (`TURN`; `coord turn` shows each with the note that set it), then
+   turn (`TURN`; `coord turn --with-notes` shows each with the note that
+   set it), then
    Runs awaiting a result and recent results, one line each, with comment
    ids and sizes. It reads Issues
    only; pull requests are skipped. The awaiting list is always

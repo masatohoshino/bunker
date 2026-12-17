@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Reads through the cache (store spec §7): a read command pushes the writes
@@ -59,7 +60,16 @@ func useCache(onlyIfSynced bool) {
 	}
 	// Freshness is read once: the read syncs exactly when it checked live.
 	fresh := cache.fresh()
-	if cache.synced == "" || !noSync && !fresh {
+	// A cache that has synced before syncs beside the live check. The check
+	// is judged first: its warnings come before anything the read prints,
+	// and its refusals stop the command before the sync's answer is used.
+	never := cache.synced == ""
+	var synced chan error
+	if !noSync && !fresh && !checked && !never {
+		synced = make(chan error, 1)
+		go func() { synced <- cache.syncNow() }()
+	}
+	if never || !noSync && !fresh {
 		if !checked {
 			checkPrivate("read")
 		}
@@ -68,14 +78,17 @@ func useCache(onlyIfSynced bool) {
 		cache.storedCheck()
 	}
 	if noSync {
-		cacheOn = cache.synced != ""
+		cacheOn = !never
 		return
 	}
-	if onlyIfSynced && cache.synced == "" {
+	if onlyIfSynced && never {
 		return
 	}
 	var err error
-	if !fresh {
+	switch {
+	case synced != nil:
+		err = <-synced
+	case !fresh:
 		err = cache.syncNow()
 	}
 	switch {
@@ -204,7 +217,7 @@ func (s *store) issueComments(key string, n int64) []interface{} {
 
 // pendingOf are the queued events on an item, oldest first.
 func (s *store) pendingOf(key string) [][2]string {
-	rows, err := s.db.Query(`select e.id, e.kind from event e join outbox o on o.event = e.id where e.item = ? order by e.seq`, key)
+	rows, err := s.db.Query(`select e.id, `+queuedKind+` from event e join outbox o on o.event = e.id where e.item = ? order by e.seq`, key)
 	if err != nil {
 		return nil
 	}
@@ -416,10 +429,12 @@ func itemLine(n sql.NullInt64, key, state, title string, pending int) string {
 	return id + "  " + state + "  " + title
 }
 
-// turnItems is one itemLine per open item on the human's turn, decisions
-// first, and the note that set each one's state ("" for a label set by
-// hand).
-func turnItems() (lines, evs []string) {
+// turnItem is one open item on the human's turn: its itemLine, its key,
+// and the note that set its state ("" for a label set by hand).
+type turnItem struct{ line, key, ev string }
+
+// turnItems is the items on the human's turn, decisions first, oldest first.
+func turnItems() []turnItem {
 	rows, err := cache.db.Query(`select number, id, coalesce(state, ''), title, pending, coalesce(state_event, '') from item
 		where open = 1 and kind != 'pr' and state in ('needs-decision', 'needs-action')
 		order by case state when 'needs-decision' then 0 else 1 end, updated_at, number`)
@@ -427,33 +442,266 @@ func turnItems() (lines, evs []string) {
 		die(err.Error())
 	}
 	defer rows.Close()
+	var out []turnItem
 	for rows.Next() {
 		var num sql.NullInt64
 		var key, st, t, ev string
 		var p int
 		rows.Scan(&num, &key, &st, &t, &p, &ev)
-		lines, evs = append(lines, itemLine(num, key, st, t, p)), append(evs, ev)
+		out = append(out, turnItem{itemLine(num, key, st, t, p), key, ev})
 	}
-	return lines, evs
+	return out
 }
 
 // cmdTurn lists the open items on the human's turn (🙋 needs decision, ✋ needs
-// action), oldest first.
+// action), oldest first; with --with-notes, turnNotes.
 func cmdTurn() {
 	useCache(false)
 	if !cacheOn {
 		die("no cache of " + repo + " to read (GitHub cannot be reached, or answered with an error)")
 	}
-	lines, evs := turnItems()
-	if len(lines) == 0 {
+	items := turnItems()
+	if len(items) == 0 {
 		fmt.Println("nothing is on the human's turn")
 	}
-	for i, l := range lines {
-		fmt.Println(l)
-		if evs[i] != "" {
-			fmt.Println("    show note " + showID(evs[i], noteRef(evs[i])))
+	if withNotes {
+		fmt.Print(turnNotes(items))
+		return
+	}
+	for _, it := range items {
+		fmt.Println(it.line)
+		if it.ev != "" {
+			fmt.Println("    show note " + showID(it.ev, noteRef(it.ev)))
 		}
 	}
+}
+
+// turnNoteBytes and turnNoteLines bound what turn --with-notes prints: the
+// notes take only what the list leaves of them. Codex keeps 10 KiB and 256
+// lines of a command's output and drops the middle past either (Claude Code
+// cuts at 30,000 characters), so no note is lost unseen.
+const turnNoteBytes, turnNoteLines = 10000, 250
+
+// turnNotes is turn's list with each item's state note under its show
+// line, as show prints it: its source marks on that line, and its text
+// (stateNoteText) indented eight spaces, deeper than any line of coord's own, so no line
+// of the record can pass for one. The notes share what the list leaves of
+// the bounds (fairShares), so a long note cannot crowd out another; a cut
+// note ends at a line, or inside one too long for its part, and is
+// followed by the command that reads it whole. An item whose label was set
+// by hand has no such note: its latest comment is named instead.
+func turnNotes(items []turnItem) string {
+	type entry struct {
+		head []string // coord's lines: the item, and its show line
+		id   string
+		text []string // the note's text, indented; nil when none is shown
+	}
+	var es []entry
+	askedUser := false
+	for _, it := range items {
+		e := entry{head: []string{it.line}}
+		var f *fItem
+		if evs, err := loadEvents(cache.db, cache.remote, it.key); err == nil {
+			f = fold(it.key, evs)
+		}
+		if it.ev == "" {
+			l := "    no note that set this state is in the record"
+			if f != nil && len(f.notes) > 0 {
+				last := f.notes[len(f.notes)-1]
+				l += "; its latest comment: show note " + showID(last.event, noteRef(last.event))
+			} else {
+				l += ", and it has no comment"
+			}
+			es = append(es, entry{head: append(e.head, l)})
+			continue
+		}
+		e.id = showID(it.ev, noteRef(it.ev))
+		l := "    show note " + e.id
+		var nt *fNote
+		if f != nil {
+			nt = f.byEvent[it.ev]
+		}
+		switch {
+		case nt == nil || !nt.hasTxt:
+			l += " (not in the cache: coord show " + e.id + " reads it)"
+		case nt.pending:
+			l += " (queued offline: not on GitHub yet)"
+		default:
+			// The token's user, once, as show asks it: a missing one warns.
+			if !askedUser {
+				tokenUser(false)
+				askedUser = true
+			}
+			if c, ok := parse(nt.commentJSON(repo, f.number)); ok {
+				if m := marks(c, me); len(m) > 0 {
+					l += " [source marks, check on GitHub: " + strings.Join(m, ",") + "]"
+				}
+			}
+		}
+		e.head = append(e.head, l)
+		if nt != nil && nt.hasTxt {
+			L := stateNoteText(safeLines(nt.text))
+			if len(L) == 0 {
+				e.head = append(e.head, "    (no text past its header: coord show "+e.id+" reads it)")
+				es = append(es, e)
+				continue
+			}
+			e.text = []string{}
+			for _, t := range L {
+				if t != "" {
+					t = "        " + t
+				}
+				e.text = append(e.text, t)
+			}
+		}
+		es = append(es, e)
+	}
+	// What the list itself takes, and the cut line each note may need.
+	cutLine := func(id string) string { return "    … cut: coord show " + id + " reads it whole" }
+	left, leftLines := turnNoteBytes, turnNoteLines
+	var needBytes, needLines []int
+	for _, e := range es {
+		for _, h := range e.head {
+			left -= len(h) + 1
+			leftLines--
+		}
+		if e.text != nil {
+			left -= len(cutLine(e.id)) + 1
+			leftLines--
+			n := 0
+			for _, t := range e.text {
+				n += len(t) + 1
+			}
+			needBytes, needLines = append(needBytes, n), append(needLines, len(e.text))
+		}
+	}
+	var b strings.Builder
+	// When the list leaves no line, or no character past the indent, for
+	// each note, it is printed alone.
+	if n := len(needBytes); n > 0 && (leftLines < n || left < n*10) {
+		for _, e := range es {
+			for _, h := range e.head {
+				b.WriteString(h + "\n")
+			}
+		}
+		b.WriteString("    (no room for the notes within " + strconv.Itoa(turnNoteBytes) + " bytes and " +
+			strconv.Itoa(turnNoteLines) + " lines: coord show <id> reads each)\n")
+		return b.String()
+	}
+	shareBytes, shareLines := fairShares(needBytes, left), fairShares(needLines, leftLines)
+	i := 0
+	for _, e := range es {
+		for _, h := range e.head {
+			b.WriteString(h + "\n")
+		}
+		if e.text == nil {
+			continue
+		}
+		share, lines := shareBytes[i], shareLines[i]
+		i++
+		used, n := 0, 0
+		cut := false
+		for _, t := range e.text {
+			if n == lines {
+				cut = true
+				break
+			}
+			if used+len(t)+1 > share {
+				// A line too long for what is left is cut at a character.
+				if room := share - used - 1; room > 8 {
+					k := room
+					for k > 0 && !utf8.RuneStart(t[k]) {
+						k--
+					}
+					b.WriteString(t[:k] + "\n")
+				}
+				cut = true
+				break
+			}
+			b.WriteString(t + "\n")
+			used, n = used+len(t)+1, n+1
+		}
+		if cut {
+			b.WriteString(cutLine(e.id) + "\n")
+		}
+	}
+	return b.String()
+}
+
+// stateNoteText is what turn --with-notes shows of a state note's lines:
+// all but a one-line marker that opens them and the State: header line,
+// which the item's line already shows, with the blank lines that leave.
+// The other header lines stay (who wrote it, who decided, what comes
+// next), and a marker or comment that is not closed on its line shows as
+// text, so nothing the note holds is hidden.
+func stateNoteText(L []string) []string {
+	if len(L) > 0 && strings.HasPrefix(trimWS(L[0]), "<!--") && strings.HasSuffix(trimWS(L[0]), "-->") {
+		L = L[1:]
+	}
+	trim := func(L []string) []string {
+		for len(L) > 0 && trimWS(L[0]) == "" {
+			L = L[1:]
+		}
+		for len(L) > 0 && trimWS(L[len(L)-1]) == "" {
+			L = L[:len(L)-1]
+		}
+		return L
+	}
+	L = trim(L)
+	var out []string
+	i := 0
+	for ; i < len(L); i++ {
+		m := hdrLineRx.FindStringSubmatch(L[i])
+		if m == nil || !previewHeaders[strings.ToLower(m[1])] {
+			break
+		}
+		if strings.ToLower(m[1]) != "state" {
+			out = append(out, L[i])
+		}
+	}
+	if len(out) == 0 {
+		return trim(L[i:])
+	}
+	return trim(append(out, L[i:]...))
+}
+
+// safeLines is a note's text as lines turn --with-notes prints: split at
+// every line break a terminal or a reader may take as one (LF, VT, FF,
+// NEL, LS, PS; CR dropped), and any other control character but a tab
+// shown as U+FFFD, so that no piece of the text can start a line of its
+// own or move the cursor back over the indent.
+func safeLines(text string) []string {
+	var b strings.Builder
+	for _, r := range stripTrailing(text) {
+		switch {
+		case r == '\r':
+		case r == '\n', r == '\v', r == '\f', r == '\u0085', r == '\u2028', r == '\u2029':
+			b.WriteByte('\n')
+		case r < 0x20 && r != '\t':
+			b.WriteRune('\uFFFD')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return linesOf(stripTrailing(b.String()))
+}
+
+// fairShares divides total among needs: each takes what it needs, at most
+// an equal part of what the smaller needs left, so what a short one does
+// not use goes to the longer ones.
+func fairShares(need []int, total int) []int {
+	order := make([]int, len(need))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return need[order[a]] < need[order[b]] })
+	out := make([]int, len(need))
+	left := max(total, 0)
+	for k, i := range order {
+		out[i] = min(need[i], left/(len(order)-k))
+		left -= out[i]
+	}
+	return out
 }
 
 func printItems(rows *sql.Rows, none string) {
@@ -555,10 +803,7 @@ func cmdItems() {
 
 // itemsJSON is what items --json prints for the items keys names.
 func itemsJSON(keys []string) string {
-	items := []interface{}{}
-	for _, k := range keys {
-		items = append(items, cache.issueJSON(cache.foldItem(k)))
-	}
+	items := cache.issuesJSON(keys)
 	return pretty(append(recordJSON(), kv{"items", items}))
 }
 

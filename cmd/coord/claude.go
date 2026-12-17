@@ -99,6 +99,8 @@ func inlineWhy() string {
 		why = "doctor --fix and --clear-files change the record or this computer"
 	case bodyFile != "":
 		why = "--body-file reads a file into the record"
+	case noteFile != "":
+		why = "--note-file reads a file into the record"
 	case len(fileOpts) > 0:
 		why = "--file keeps a file in the record"
 	case claudeSet || openclawSet:
@@ -110,12 +112,17 @@ func inlineWhy() string {
 // guideTopics are the reference files coord guide prints, a closed list:
 // a name never becomes a path.
 var guideTopics = [][2]string{
+	{"claim", "skills/bunker/references/claim.md"},
 	{"claude-code", "skills/bunker-maintenance/references/claude-code.md"},
+	{"decisions", "skills/bunker/references/decisions.md"},
+	{"desks", "skills/bunker/references/desks.md"},
 	{"digest", "skills/bunker/references/digest.md"},
 	{"files", "skills/bunker-memory/references/files.md"},
 	{"handover", "skills/bunker/references/handover.md"},
+	{"issues", "skills/bunker-memory/references/issues.md"},
 	{"launch", "skills/bunker/references/launch.md"},
 	{"local", "skills/bunker-maintenance/references/local.md"},
+	{"missions", "skills/bunker/references/missions.md"},
 	{"openclaw", "skills/bunker/references/openclaw.md"},
 	{"page", "skills/bunker-memory/references/page.md"},
 	{"publish", "skills/bunker/references/publish.md"},

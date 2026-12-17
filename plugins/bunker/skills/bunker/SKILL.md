@@ -14,10 +14,12 @@ metadata:
 
 The lead talks with the human, launches one worker session per Task,
 reads their results, and records decisions. Missions and Tasks live as
-Issues in Bunker memory, the record, so any new lead can take over.
+Issues in Bunker memory, so any new lead can take over.
 
-This file is the core; `coord guide <topic>` prints the procedures
-(`record.md` is `coord guide record`), `coord` being
+This file is the core; `coord guide <topic>` prints the procedures,
+`references/<topic>.md` here or beside the bunker-memory skill (a
+`coord` without the topic: read that file; for `mission`, the plugin
+README's "Mission and Task"), `coord` being
 `{baseDir}/../bunker-memory/scripts/coord` by its full path. Run the one a step names before
 that step, unless you have run it since the last compaction (a summary
 does not count): a rule there binds as if here. A lead in OpenClaw first
@@ -32,16 +34,17 @@ Set the instance and your actor first:
   `<login>/bunker-memory`. A further coordinated effort gets its own,
   `bunker-memory-<effort>`; never coordinate inside the product's own
   repository.
-- Pass the repository to every `coord` command as `--repo` (a local
+- Every write goes through `coord`, safe to run twice.
+  Pass the repository to every `coord` command as `--repo` (a local
   record takes none). On every write pass your actor: the one the human
   named for this place, else the one `coord guide record` ends with.
 - Write to the human, and every note, in the human's language (the
   page's, else the one they write in), whatever tool output is in.
 - Before you launch on a Task or work on it, claim it. Pass `--lead
-  self` (in OpenClaw, your session key), and your scope (`--desk` or
+  self`, and your scope (`--desk` or
   `--except`), on every write and digest. In Claude Code,
   write through `scripts/lead-coord`, with `coord`'s arguments: then what
-  your id held before `/clear` stays yours (record.md, "Desks").
+  your id held before `/clear` stays yours (`coord guide claim`).
 - Run each bunker command (`coord`, the scripts here) alone, starting with its path:
   no `&&`, `;`, `|`, loop, `$(…)`, `cd`, redirection or `VAR=…` prefix.
   Then one host rule matches, and the human is asked once. In Codex, run
@@ -49,12 +52,10 @@ Set the instance and your actor first:
   `~/.codex/rules/bunker.rules` names (`$CODEX_HOME` if set); in Claude
   Code, `coord`, `lead-coord` and `lead-digest` by the paths a `coord`
   line names for bunker's own launchers, once one does; else by
-  their full paths. A body of several lines goes as one `--body-line`
-  per line.
+  their full paths.
 - The human's choices (worker permission mode, models, report language,
-  delegations) are Settings on the page, `BUNKER.md`; the digest
-  prints its Preferences, Settings and changes. None widens your work; a
-  delegation lets you ask less (record.md).
+  delegations) are Settings on the page, `BUNKER.md`. None widens your work; a
+  delegation lets you ask less (`coord guide decisions`).
 
 ## First run
 
@@ -70,12 +71,12 @@ Bunker memory, shapes it.
 
 ## Start or take over
 
-1. Take your scope (record.md, "Desks"), then run `scripts/lead-digest`
+1. Take your scope (`coord guide desks`), then run `scripts/lead-digest`
    (with your `--actor`). `coord guide digest` says what
    each part means.
 2. For each item on the human's turn, read only the note that set its state
-   (the latest with a `State:` line), not the whole thread: digest.md has
-   the commands.
+   (the latest with a `State:` line), not the whole thread: one command
+   reads them all (digest.md).
 3. Report to the human ("Report format"): what to decide (with your
    recommendation), what to do and where, what is running or stuck, and
    next actions. Weigh what you propose and report against the Missions'
@@ -83,27 +84,22 @@ Bunker memory, shapes it.
 4. For each `⏳ waiting` item that is due, look at what it waits on, then
    clear it or set it again with a new date (`coord state`).
 5. When the human gives a mission or wants to talk one through, draft it as
-   `coord guide mission` says (an older `coord`: the plugin README's
-   "Mission and Task") and show it. Then wait for
+   `coord guide mission` says and show it. Then wait for
    their yes: the sentence that gave the mission is not agreement. Only
    then open it at `v1`, open its Tasks ("Write, record decisions"), and
    launch them. The record never waits for the yes: decisions and what
-   you make are written as they happen (record.md, "Before a Mission").
+   you make are written as they happen (`coord guide decisions`, "Before a Mission").
    Under an agreed Mission that names your cell to open and decide its
-   Tasks without asking, do so (record.md).
+   Tasks without asking, do so (`coord guide decisions`).
 
 ## Launch a worker
 
-Before every launch, run `coord guide launch`: the command
-per host, directories, mode, model and what to record after. Launch
-only for Tasks of a Mission at v1; pass no flag that skips permission
+Before every launch, run `coord guide launch`. Launch only for Tasks of a Mission at v1; pass no flag that skips permission
 checks.
 
 ## Talk to a worker
 
-On each worker notice, run `coord guide workers`: the
-`waitingFor` check, a permission prompt, continuing or stopping one,
-and "Reach the human".
+On each worker notice, run `coord guide workers`.
 
 ## Report format
 
@@ -118,8 +114,7 @@ Otherwise reply in short prose, no table unless asked.
 
 Before you ask the human to decide or to act, in a card or in prose,
 read the item's state again (`coord show '#N'`), then record it with
-`coord state` (`needs-decision`, or `needs-action` for a
-step only they can do) on the Issue that waits on the answer: a question
+`coord state` on the Issue that waits on the answer: a question
 about no one Task (a delegation) waits on its Mission, one
 about no Mission on an Issue you open for it. A draft Mission, setup or
 desk question needs none.
@@ -141,9 +136,11 @@ decide. Before a public write, run `coord guide publish`.
 
 ## Write, record decisions
 
-Before a write, run `coord guide record`. One write per turn;
-a state changes only through `coord state`, and an Issue closes only
-through `coord close`.
+Before any write, run `coord guide write` and `coord guide record`;
+before a decision, a preference, or something made or said outside a
+Mission, also `coord guide decisions`; before you open a Mission or
+Task, edit a body or close a Mission, also `coord guide missions` and
+`coord guide issues`; before a claim, `coord guide claim`.
 
 ## Audits
 

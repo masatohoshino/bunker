@@ -550,7 +550,8 @@ func bestDoc(q querier, g *fGroup, terms []string, o fOpts) fDoc {
 	type cand struct {
 		n, typ  int // typ: 0 note, 1 title, 2 body
 		at, id  string
-		text    string
+		text    string // a title's or body's display; a note's is read once chosen
+		event   string
 		pending bool
 	}
 	var cs []cand
@@ -567,17 +568,20 @@ func bestDoc(q querier, g *fGroup, terms []string, o fOpts) fDoc {
 	}
 	if g.notes > 0 {
 		// A local record's comment id is in its event; a cache's is the
-		// remote's ref.
-		rows, err := q.Query(`select n.event, n.at, n.text, n.search,
-			coalesce(r.ref, case when ? then (select cast(json_extract(e.data, '$.id') as text) from event e where e.id = n.event) end, ''),
+		// remote's ref. Notes at one time come in the fold's order (comment
+		// id, then those with none in the order written), so the one shown
+		// does not depend on the order the rows were written in.
+		rows, err := q.Query(`select n.event, n.at, n.search,
+			coalesce(r.ref, case when ? then cast(json_extract(e.data, '$.id') as text) end, ''),
 			o.event is not null
-			from note n left join remote_ref r on r.event = n.event and r.remote = ? left join outbox o on o.event = n.event
-			where n.item = ? order by n.at`, local != nil, cache.remote, g.key)
+			from note n left join event e on e.id = n.event
+			left join remote_ref r on r.event = n.event and r.remote = ? left join outbox o on o.event = n.event
+			where n.item = ? order by n.at, `+noteIDSQL+` is null, `+noteIDSQL+`, e.seq`, local != nil, cache.remote, g.key)
 		if err == nil {
 			for rows.Next() {
-				var ev, at, text, se, ref string
+				var ev, at, se, ref string
 				var pend bool
-				rows.Scan(&ev, &at, &text, &se, &ref, &pend)
+				rows.Scan(&ev, &at, &se, &ref, &pend)
 				if !o.within(at) {
 					continue
 				}
@@ -585,7 +589,7 @@ func bestDoc(q querier, g *fGroup, terms []string, o fOpts) fDoc {
 				if n == 0 {
 					continue
 				}
-				cs = append(cs, cand{n: n, typ: 0, at: at, id: showID(ev, ref), text: displayText(text), pending: pend})
+				cs = append(cs, cand{n: n, typ: 0, at: at, id: showID(ev, ref), event: ev, pending: pend})
 			}
 			rows.Close()
 		}
@@ -604,6 +608,11 @@ func bestDoc(q querier, g *fGroup, terms []string, o fOpts) fDoc {
 		return a.at > b.at
 	})
 	best := cs[0]
+	if best.typ == 0 {
+		var text string
+		q.QueryRow(`select `+noteText("n")+` from note n where n.event = ?`, best.event).Scan(&text)
+		best.text = displayText(text)
+	}
 	d := fDoc{note: best.id, display: best.text, pending: best.pending, held: best.n}
 	for _, c := range cs {
 		if c.typ == 0 && (c.n == len(terms) || best.n < len(terms)) {
@@ -884,7 +893,7 @@ func cmdFind() {
 // decided. At most findLimit, find's own default page; one not yet sent is
 // pending, as a hit is.
 func otherDecisions(q querier) string {
-	rows, err := q.Query(`select i.number, coalesce(n.heading, ''), n.text, o.event is not null
+	rows, err := q.Query(`select i.number, coalesce(n.heading, ''), `+noteText("n")+`, o.event is not null
 		from note n join item i on i.id = n.item left join outbox o on o.event = n.event
 		where json_extract(n.headers, '$."Decided-by"') is not null and i.number is not null
 		order by n.at desc limit ?`, findLimit+1)
@@ -1246,26 +1255,7 @@ func notePreview(label, n string, f *fItem, x *fNote) string {
 		}
 	}
 	L := linesOf(stripTrailing(x.text))
-	i := 0
-	for i < len(L) && strings.HasPrefix(trimWS(L[i]), "<!--") {
-		for i < len(L) && !strings.Contains(L[i], "-->") {
-			i++
-		}
-		i++
-		for i < len(L) && trimWS(L[i]) == "" {
-			i++
-		}
-	}
-	for i < len(L) {
-		m := hdrLineRx.FindStringSubmatch(L[i])
-		if m == nil || !previewHeaders[strings.ToLower(m[1])] {
-			break
-		}
-		i++
-	}
-	for i < len(L) && trimWS(L[i]) == "" {
-		i++
-	}
+	i := afterHeader(L)
 	head := ""
 	if i < len(L) && strings.HasPrefix(trimWS(L[i]), "## ") {
 		head = trimWS(strings.TrimPrefix(trimWS(L[i]), "## "))
@@ -1316,6 +1306,33 @@ func notePreview(label, n string, f *fItem, x *fNote) string {
 		b.WriteString("\n    … coord show " + id + " reads it whole")
 	}
 	return b.String()
+}
+
+// afterHeader is where a note's own text begins in its lines L: past its
+// markers, the header lines previewHeaders names and the blank lines
+// around them.
+func afterHeader(L []string) int {
+	i := 0
+	for i < len(L) && strings.HasPrefix(trimWS(L[i]), "<!--") {
+		for i < len(L) && !strings.Contains(L[i], "-->") {
+			i++
+		}
+		i++
+		for i < len(L) && trimWS(L[i]) == "" {
+			i++
+		}
+	}
+	for i < len(L) {
+		m := hdrLineRx.FindStringSubmatch(L[i])
+		if m == nil || !previewHeaders[strings.ToLower(m[1])] {
+			break
+		}
+		i++
+	}
+	for i < len(L) && trimWS(L[i]) == "" {
+		i++
+	}
+	return min(i, len(L))
 }
 
 // noteGist is a note's heading and first line of text after its header

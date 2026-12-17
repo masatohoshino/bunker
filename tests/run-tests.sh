@@ -7,7 +7,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 coord="$here/../plugins/bunker/skills/bunker-memory/scripts/coord"
 export PATH="$here/stub:$PATH"
-unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
+unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
 work=$(mktemp -d)
 # The --shared-group tests need a folder every account can search through; a
 # temporary directory may sit in one only its owner can (macOS's does).
@@ -118,6 +118,9 @@ f=$(body n.md 'Default note.
 COORD_ACTOR=codex run note 104 --body-file "$f"
 rc_is 0
 if grep -q '^api --method POST repos/shared-account/bunker-memory/issues/104/comments ' "$STUB_DIR/calls.log"; then ok; else bad "the note did not go to the default repository"; fi
+# A command closes the cache as it ends: no WAL is left for the next one to
+# read again.
+if [ -s "$BUNKER_DB" ] && [ ! -e "$BUNKER_DB-wal" ]; then ok; else bad "the note left the cache's WAL"; fi
 # A default-named repository without the mission label may be someone else's:
 # reads go on, writes stop. A name passed explicitly needs no label.
 fresh repo-default-unlabeled
@@ -3054,7 +3057,7 @@ BUNKER_SYNC_REUSE=60 run state 101 waiting --key 'Waiting: review / 2026-12-01' 
 BUNKER_SYNC_REUSE=60 run items --turn waiting
 if [ "$out" = '#101  waiting  Legacy marker shapes' ]; then ok; else bad "a read after a write reused the sync before it: $out"; fi
 run version
-rc_is 0; has '^coord [0-9][0-9.]* \(schema 1, derived 4\)$'
+rc_is 0; has '^coord [0-9][0-9.]* \(schema 1, derived 5\)$'
 
 # The visibility check (store spec §7, §11): a read the cache serves without
 # a sync makes no call at all. The sync makes the one visibility GET and
@@ -3162,6 +3165,40 @@ run status 101
 rc_is 2; has 'shared-account/bunker-memory \(the default\) does not exist or cannot be read'
 if [ -e "$BUNKER_DB" ]; then bad "a read of a missing default made a cache file"; else ok; fi
 export COORD_REPO=example/coord-demo
+
+# A read that syncs a cache which synced before checks the repository
+# beside the sync, and coord claims and the digest read the claims beside
+# the check; the check is judged first. A public or renamed repository warns
+# before the read prints anything, and one that is gone stops the read with
+# that alone, as when the check ran first.
+first_is() { if [ "$(printf '%s\n' "$out" | head -n 1)" = "$1" ]; then ok; else bad "expected first line: $1"; fi; }
+fresh check-beside
+export COORD_REPO=example/coord-demo
+for c in 'status 101' 'claims' 'lead-digest --brief'; do
+  run status 101
+  # shellcheck disable=SC2086 # $c is a command line
+  STUB_PUBLIC=1 run $c
+  rc_is 0; first_is "coord: warning: example/coord-demo is public: anyone can read this record and add Issues and comments to it (https://github.com/masatohoshino/bunker/blob/main/SECURITY.md)"
+done
+export BUNKER_DB="$STUB_DIR/old.db" STUB_OLD_NAME=example/old-demo COORD_REPO=example/old-demo
+for c in 'status 101' 'claims' 'lead-digest --brief'; do
+  run status 101
+  # shellcheck disable=SC2086
+  run $c
+  rc_is 0; first_is 'coord: warning: example/old-demo (from COORD_REPO) was renamed or moved to example/coord-demo; set COORD_REPO=example/coord-demo'
+done
+unset STUB_OLD_NAME
+export BUNKER_DB="$STUB_DIR/cache.db" COORD_REPO=example/coord-demo
+run status 101
+: >"$STUB_DIR/norepo"
+# (lead-digest exits 1 on a named repository, as the bash one did.)
+for c in 'status 101|2' 'claims|2' 'lead-digest --brief|1'; do
+  # shellcheck disable=SC2086
+  run ${c%|*}
+  rc_is "${c#*|}"
+  if [ "$out" = 'coord: example/coord-demo does not exist or cannot be read: create it (ask your agent to set up Bunker memory) or check the name; nothing written' ]; then ok; else bad "coord ${c%|*} of a repository that is gone"; fi
+done
+unset COORD_REPO
 
 # The token's login is remembered under a key of gh auth token, which answers
 # without GitHub: the same token asks GitHub nothing for the default
@@ -3588,6 +3625,32 @@ rc_is 0
 if [ "$out" = '#102  needs-decision  Schema v1 Work Item
     show note 4002
 #101  needs-action  Legacy marker shapes' ]; then ok; else bad "turn lists the wrong items, or not the note that set the state"; fi
+# With --with-notes each state note's text, past its marker and the State:
+# line the item's line shows, is under its show line, eight spaces in,
+# deeper than any line of turn's own; its other header lines stay; an item
+# whose label was set by hand names its latest comment.
+run turn --with-notes
+rc_is 0
+if [ "$out" = '#102  needs-decision  Schema v1 Work Item
+    show note 4002
+        Actor: codex@server
+
+        ## 🙋 Pick one
+
+        Ship or wait.
+#101  needs-action  Legacy marker shapes
+    no note that set this state is in the record; its latest comment: show note 1017' ]; then ok; else bad "turn --with-notes shows the wrong note, its header, or its text where a line of turn's could be"; fi
+# A note by someone else, through an App, edited: show's marks, on its line.
+edit_comment 4002 '.user = {login: "someone-else"} | .updated_at = "2026-01-27T09:00:00Z" | . + {performed_via_github_app: {slug: "example-app"}}'
+run turn --with-notes
+has '^    show note 4002 \[source marks, check on GitHub: author:someone-else,app:example-app,edited\]$'
+# A marker left open hides nothing, and a note with no text says so.
+edit_comment 4002 '.body = "<!-- coord:v1 kind=note\nActor: codex@server\nState: needs-decision\n\nStill seen." | .updated_at = "2026-01-28T09:00:00Z"'
+run turn --with-notes
+has '^        Still seen\.$'
+edit_comment 4002 '.body = "<!-- coord:v1 kind=note -->\nState: needs-decision\n" | .updated_at = "2026-01-29T09:00:00Z"'
+run turn --with-notes
+has '^    \(no text past its header: coord show 4002 reads it\)$'
 run items --turn agent
 if [ "$out" = '#104  -  Empty Work Item' ]; then ok; else bad "items --turn agent lists the wrong items"; fi
 # digest, which an agent asked what waits may read instead, names them too.
@@ -3598,6 +3661,66 @@ run items --state closed
 if [ "$out" = '#103  closed  Closed Work Item' ]; then ok; else bad "items --state closed lists the wrong items, or a closed one not as closed"; fi
 run items --kind nonsense
 rc_is 2
+
+# turn --with-notes stays within Codex's cut (10 KiB, 256 lines): a note of
+# 400 lines, three of a 9000-byte line (two shifted by one and two bytes,
+# so that an equal cut lands inside a character in at least one) and one
+# longer than the cut both ways are cut, at a character, each with the
+# command that reads it whole, and none crowds out another. A line break other than LF starts a line of its
+# own, indented, and no other control character reaches the terminal.
+fresh cache-turn-bounds
+jq 'map(if .number == 101 or .number == 102 then .labels = [{name: "🙋 needs decision"}]
+        elif .number == 104 then .labels = [{name: "✋ needs action"}] else . end)
+    + [{number: 106, title: "Long note", state: "open", comments: 1, labels: [{name: "✋ needs action"}]},
+       {number: 107, title: "Wide a", state: "open", comments: 1, labels: [{name: "✋ needs action"}]},
+       {number: 108, title: "Wide ab", state: "open", comments: 1, labels: [{name: "✋ needs action"}]}]' "$STUB_DIR/issues.json" >"$STUB_DIR/i.new" &&
+  mv "$STUB_DIR/i.new" "$STUB_DIR/issues.json"
+jq --arg many "$(seq -f 'line %g' 1 400)" --arg wide "$(printf 'あ%.0s' $(seq 1 3000))" \
+  --arg long "$(seq -f 'long %g xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' 1 300)" '. + [
+  {id: 4101, issue_url: "https://api.github.com/repos/example/coord-demo/issues/101", user: {login: "shared-account"},
+   created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+   body: ("<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-decision\n\n" + $many)},
+  {id: 4102, issue_url: "https://api.github.com/repos/example/coord-demo/issues/102", user: {login: "shared-account"},
+   created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+   body: ("<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-decision\n\n" + $wide)},
+  {id: 4104, issue_url: "https://api.github.com/repos/example/coord-demo/issues/104", user: {login: "shared-account"},
+   created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+   body: "<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-action\n\n## Short\n\nFits.\u001b[1Gesc\bbs\u000bvt\u2028ls\u0085nel\u2029ps\u000cff"},
+  {id: 4106, issue_url: "https://api.github.com/repos/example/coord-demo/issues/106", user: {login: "shared-account"},
+   created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+   body: ("<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-action\n\n" + $long)},
+  {id: 4107, issue_url: "https://api.github.com/repos/example/coord-demo/issues/107", user: {login: "shared-account"},
+   created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+   body: ("<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-action\n\na" + $wide)},
+  {id: 4108, issue_url: "https://api.github.com/repos/example/coord-demo/issues/108", user: {login: "shared-account"},
+   created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+   body: ("<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-action\n\nab" + $wide)}]' \
+  "$STUB_DIR/comments.json" >"$STUB_DIR/c.new" && mv "$STUB_DIR/c.new" "$STUB_DIR/comments.json"
+run turn --with-notes --repo example/coord-demo
+rc_is 0
+if [ "$(printf '%s\n' "$out" | wc -c)" -le 10240 ] && [ "$(printf '%s\n' "$out" | wc -l)" -le 256 ] &&
+  printf '%s' "$out" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then ok; else bad "turn --with-notes beyond Codex's cut, or cut inside a character"; fi
+has '^        line 1$'; has '^    … cut: coord show 4101 reads it whole$'
+has '^        あ'; has '^    … cut: coord show 4102 reads it whole$'
+has '^        long 1 x'; has '^    … cut: coord show 4106 reads it whole$'
+has '^        aあ'; has '^        abあ'; has '^    … cut: coord show 4108 reads it whole$'
+has '^        Fits\.'; lacks 'coord show 4104'
+has '^        vt$'; has '^        ls$'; has '^        nel$'; has '^        ps$'; has '^        ff$'
+if printf '%s' "$out" | LC_ALL=C tr -d '\n' | LC_ALL=C grep -q "$(printf '[\001-\037]')"; then bad "turn --with-notes prints a control character"; else ok; fi
+
+# When the list alone leaves no line for each note, turn --with-notes prints
+# the list and says where the notes are.
+fresh cache-turn-many
+jq '[range(201; 331) | {number: ., title: "Item \(.)", state: "open", comments: 1, labels: [{name: "🙋 needs decision"}]}]' \
+  -n >"$STUB_DIR/issues.json"
+jq -n '[range(201; 331) | {id: (5000 + .), issue_url: "https://api.github.com/repos/example/coord-demo/issues/\(.)",
+  user: {login: "shared-account"}, created_at: "2026-01-25T09:00:00Z", updated_at: "2026-01-25T09:00:00Z",
+  body: "<!-- coord:v1 kind=note -->\nActor: codex@server\nState: needs-decision\n\n## Pick\n\nOne or two."}]' >"$STUB_DIR/comments.json"
+run turn --with-notes --repo example/coord-demo
+rc_is 0
+has '^#330  needs-decision  Item 330$'
+has '^    \(no room for the notes within 10000 bytes and 250 lines: coord show <id> reads each\)$'
+lacks '^        '
 
 # find searches items, notes and entries in the cache: one line per
 # item, its best note's snippet, and what to show, ranked by relevance (store
@@ -3927,6 +4050,8 @@ rc_is 0
 run turn
 if [ "$out" = '#2  needs-decision  A task
     show note 2' ]; then ok; else bad "turn in a local record: the item and the note that set its state"; fi
+run turn --with-notes
+has '^    show note 2$'; has '^        ## 🙋 Pick one$'
 run show 2
 has '^## 🙋 Pick one$'
 run state 2 needs-decision --key 'Pick one'
@@ -4694,6 +4819,36 @@ for c in checkin checkout leads; do
 done
 if [ "$(wc -l <"$STUB_DIR/calls.log")" = "$n" ]; then ok; else bad "an ended command reached GitHub"; fi
 
+# A claim's commit is kept by its SHA: a commit never changes, so coord
+# claims and the digest read each one from GitHub once, and the listing of
+# the claims every time. A write's gate never takes a kept commit: it reads
+# the claim live. The stub serves another message for the same SHA, which
+# GitHub never does, to tell the two apart.
+fresh claims-kept
+run status 101 --repo example/coord-demo
+mkdir -p "$STUB_DIR/board" "$STUB_DIR/board-commits"
+printf 'Task claim: #102\n\nLead: %s\nSince: 2026-11-22T09:00:00Z\n' "$B" >"$STUB_DIR/board-commits/k1"
+printf k1 >"$STUB_DIR/board/102"
+run claims --repo example/coord-demo
+rc_is 0; has "^#102  claimed by $B since "
+printf 'Task claim: #102\n\nLead: %s\nSince: 2026-11-22T09:00:00Z\n' "$A" >"$STUB_DIR/board-commits/k1"
+: >"$STUB_DIR/calls.log"
+run claims --repo example/coord-demo
+rc_is 0; has "^#102  claimed by $B since "
+if grep -q 'git/commits/' "$STUB_DIR/calls.log" && grep -q 'matching-refs/bunker/' "$STUB_DIR/calls.log"; then bad "claims read a kept commit again"
+elif grep -q 'matching-refs/bunker/' "$STUB_DIR/calls.log"; then ok; else bad "claims did not list the claims"; fi
+f=$(body n.md 'Session s-1
+')
+COORD_ACTOR=codex run note 102 --body-file "$f" --lead "$B" --repo example/coord-demo
+rc_is 2; has "^coord: #102 is claimed by $A since .* \(not by your --lead $B\); last change .*; nothing written\.$"
+# A commit not kept that cannot be read stops coord claims after gh's error.
+printf 'Task claim: #101\n\nLead: %s\nSince: 2026-11-22T09:00:00Z\n' "$A" >"$STUB_DIR/board-commits/k2"
+printf k2 >"$STUB_DIR/board/101"
+STUB_BOARD_COMMIT_FAIL='read' run claims --repo example/coord-demo
+rc_is 2
+if [ "$out" = 'gh: HTTP 502
+coord: cannot read the claims of example/coord-demo (refs/bunker/claims/)' ]; then ok; else bad "a commit that cannot be read"; fi
+
 # Two leads claim at once: GitHub creates the ref once, and the one that lost
 # reads the winner and stops; one whose own claim won says so.
 fresh claims-race
@@ -4865,6 +5020,174 @@ run note 2 --body-file "$f" --lead "$L1"
 rc_is 0
 run claims --json
 if printf '%s' "$out" | jq -e --arg a "$L1" --arg b "$L2" '.[0] | .lead == $b and .adopted == [$a]' >/dev/null; then ok; else bad "the takeover on a local record"; fi
+# coord done finishes one Task in one command: its note, its Result and the
+# close, in that order, as note, result-set and close make them, with the
+# repository and the claim checked once, before anything is written.
+done_setup() {
+  edit_issue 104 '.labels = [{name: "🎯 mission"}] | .body = "v1\n"'
+  edit_issue 102 '.parent = 104 | .body = "v1\n\n## Result\n(to fill)\n" | .labels = [{name: "🙋 needs decision"}]'
+  edit_issue 101 '.parent = 104 | .body = "v1\n\n## Result\n(to fill)\n"'
+  jq '. + [{number: 106, title: "Third task", state: "open", comments: 0, labels: [], user: {login: "shared-account"}, parent: 104, body: "v1\n\n## Result\n(to fill)\n"}]' "$STUB_DIR/issues.json" >"$STUB_DIR/i.new" && mv "$STUB_DIR/i.new" "$STUB_DIR/issues.json"
+}
+issue_is() { # issue_is N STATE RESULT: the Issue's state, and its Result section's text
+  local got
+  got=$(jq -r --argjson n "$1" '.[] | select(.number == $n) | .state + "|" + (.body | split("## Result\n")[1] // "" | rtrimstr("\n"))' "$STUB_DIR/issues.json")
+  if [ "$got" = "$2|$3" ]; then ok; else bad "#$1 reads [$got], expected [$2|$3]"; fi
+}
+d() { run 'done' "$@" --repo example/coord-demo; }
+fresh done-steps
+done_setup
+export COORD_ACTOR=codex
+run claim 102 --lead "$A" --repo example/coord-demo
+: >"$STUB_DIR/calls.log"
+d 102 --key 'Decision: ship' --note 'Ship it.' --decided-by 'human via test' --body 'Shipped.' --lead "$A"
+rc_is 0; has '^posted note on #102: comment '; has '^removed "🙋 needs decision" from #102$'
+has '^closed #102 as completed$'; has '^released #102: it is closed$'; unclaimed 102; issue_is 102 closed 'Shipped.'
+if [ "$(printf '%s\n' "$out" | grep -oE '^(posted note|set body|closed)' | tr '\n' ,)" = 'posted note,set body,closed,' ]; then ok; else bad "the steps ran out of order"; fi
+if [ "$(grep -c '^api repos/example/coord-demo$' "$STUB_DIR/calls.log")" = 1 ] && [ "$(grep -c 'git/ref/bunker/claims/102$' "$STUB_DIR/calls.log")" = 1 ]; then ok
+else bad "done read the repository or the claim more than once"; fi
+run push --repo example/coord-demo
+rc_is 0; has '^outbox empty$'
+# Run again, it finds the Task closed with that Result and writes nothing;
+# a note the thread does not hold yet is posted, once.
+w=$(writes)
+d 102 --key 'Decision: ship' --note 'Ship it.' --decided-by 'human via test' --body 'Shipped.' --lead "$A"
+rc_is 0; has '^note "Decision: ship" is on #102 already: '; has '^#102 was already closed; no state label left$'
+if [ "$(writes)" = "$w" ]; then ok; else bad "a rerun of a finished done wrote"; fi
+p=$(posts)
+for i in 1 2; do
+  d 102 --key 'Decision: late' --note 'Late.' --body 'Shipped.' --lead "$A"
+  rc_is 0; has '^#102 was already closed'
+done
+if [ "$(posts)" = "$((p + 1))" ]; then ok; else bad "a note on a closed Task was not posted once"; fi
+d 102 --body 'Shipped twice.' --lead "$A"
+rc_is 3; has "^coord: #102 is closed with another Result; nothing written\. Read it \(coord show '#102'\)$"
+# Stopped after its note, with a comment posted since, a rerun posts no
+# second note and finishes the rest.
+STUB_PATCH_FAIL=1 d 101 --key 'Decision: drop' --note 'Not needed.' --body 'Dropped.' --reason not-planned
+rc_is 1; has '^posted note on #101: '
+run note 101 --key 'Seen' --body 'Seen on the phone.' --repo example/coord-demo
+p=$(posts)
+d 101 --key 'Decision: drop' --note 'Not needed.' --body 'Dropped.' --reason not-planned
+rc_is 0; has '^note "Decision: drop" is on #101 already: comment [0-9]+; not posted again$'; has '^closed #101 as not_planned$'
+issue_is 101 closed 'Dropped.'
+if [ "$(posts)" = "$p" ]; then ok; else bad "a rerun posted the note again"; fi
+# What the steps would refuse is refused before anything is written: a
+# Mission, an Issue with no Mission, two Tasks, a placeholder Result, a
+# Result section result-set would not edit, a note without its key, and a
+# Task another lead holds or on a desk outside the lead's.
+edit_issue 103 '.state = "open" | .body = "v1\n"'
+w=$(writes)
+d 106 --body '(to fill)' --key K --note N
+rc_is 2; has '^coord: --body holds only a placeholder, and done closes the Task with the Result it writes: give the Result; nothing written$'
+edit_issue 106 '.body = "v1\n\n## Result: draft\nx\n"'
+d 106 --body 'Done.' --key K --note N
+rc_is 2; has "^coord: #106 has '## Result: draft', not '## Result'; fix the heading with body-set first$"
+edit_issue 106 '.body = "v1\n\n## Result\n(to fill)\n"'
+if [ "$(writes)" = "$w" ]; then ok; else bad "a refused done wrote"; fi
+run claim 106 --lead "$A" --repo example/coord-demo
+w=$(writes)
+while IFS='|' read -r n opts want; do
+  # shellcheck disable=SC2086 # $opts are the options
+  d $n --body 'Done.' $opts
+  rc_is 2; has "$want"
+done <<'EOF2'
+104||^coord: #104 is a Mission, and done finishes a Task; write its note, Result and close one by one \(note, result-set, close\); nothing written$
+103||^coord: #103 is an Issue with no Mission, and done finishes a Task
+106 101||^coord: done finishes one Task, and got 2: run it once for each; nothing written$
+106|--key K|^coord: --key is the heading of the note: give its text with --note, --note-line or --note-file; nothing written$
+106|--note N|^coord: the note needs --key, its heading, which a rerun finds it by; nothing written$
+106|--section S|^coord: unknown option --section$
+106|--key K --note N --run r01|^coord: unknown option --run$
+106|--key K --note N --lead claude-code@dev1/lead-b|^coord: #106 is claimed by claude-code@dev1/lead-a since .* \(not by your --lead claude-code@dev1/lead-b\); last change .*; nothing written\.$
+106|--key K --note N --lead claude-code@dev1/lead-b --desk x|^coord: #106 is on no desk through Mission #104, outside your desk 'x'; nothing written\.$
+EOF2
+d 106 --body 'Done.' --key K --note ''
+rc_is 2; has '^coord: --note is empty$'
+if [ "$(writes)" = "$w" ]; then ok; else bad "a refused done wrote"; fi
+# A lead session takes over a claim whose session is not live, as any gated
+# write does, and finishes the Task.
+rm -f "$STUB_DIR/board/106"
+CLAUDE_CONFIG_DIR="$work/cfg-a" COORD_ACTOR=claude-code@dev1 CLAUDE_CODE_SESSION_ID=$S1 run claim 106 --lead self --claude-sessions "$s1only" --repo example/coord-demo
+CLAUDE_CONFIG_DIR="$work/cfg-a" COORD_ACTOR=claude-code@dev1 CLAUDE_CODE_SESSION_ID=$S2 d 106 --body 'Done.' --lead self --claude-sessions "$s2only"
+rc_is 0; has "^coord: took #106 over from $L1 "; has '^released #106: it is closed$'; issue_is 106 closed 'Done.'
+# GitHub cannot be reached: the done is queued whole, once, as the command
+# it is; a rerun queues nothing again, and the push runs it again with
+# every check, finishing what the first run began.
+queued_once() { if [ "$(printf '%s\n' "$out" | grep -c '^coord: queued offline: ')" = 1 ]; then ok; else bad "done was not queued once"; fi; }
+fresh done-offline
+done_setup
+rf=$(body done-r.md 'Shipped.')
+nf=$(body done-n.md 'Ship it.')
+STUB_OFFLINE=at-post d 102 --key 'Decision: ship' --note-file "$nf" --body-file "$rf"
+rc_is 5; lacks '^set body'; queued_once
+STUB_OFFLINE=1 d 101 --body 'Dropped.'
+rc_is 5; queued_once
+STUB_OFFLINE=1 d 102 --key 'Decision: ship' --note-file "$nf" --body-file "$rf"
+rc_is 0; has '^already queued offline: '; lacks '^coord: queued offline'
+# The queue keeps the files as they were given.
+printf 'Changed.\n' >"$rf"; printf 'Changed.\n' >"$nf"
+# A push that loses GitHub again keeps the done queued where it was.
+STUB_OFFLINE=at-post run push --repo example/coord-demo
+rc_is 5; issue_is 102 open '(to fill)'
+run push --repo example/coord-demo
+rc_is 0; lacks 'refused'; issue_is 102 closed 'Shipped.'; issue_is 101 closed 'Dropped.'
+run push --repo example/coord-demo
+rc_is 0; has '^outbox empty$'
+if [ "$(jq '[.[] | select((.issue_url | endswith("/issues/102")) and (.body | contains("## Decision: ship\n\nShip it.")))] | length' "$STUB_DIR/comments.json")" = 1 ]; then ok; else bad "the queued note is not on #102 once"; fi
+# A push that loses GitHub partway through a done keeps it queued whole,
+# ahead of a write queued after it: the Task closes before the state.
+fresh done-offline-order
+done_setup
+STUB_OFFLINE=1 d 102 --key 'Decision: ship' --note 'Ship it.' --body 'Shipped.'
+rc_is 5
+STUB_OFFLINE=1 run state 102 needs-action --key 'Check it' --repo example/coord-demo
+rc_is 5
+STUB_OFFLINE=at-label run push --repo example/coord-demo
+rc_is 5; issue_is 102 open 'Shipped.'
+run status 102 --repo example/coord-demo
+if [ "$(printf '%s\n' "$out" | sed -nE 's/^# pending \(queued offline\): [0-9A-Z]+ //p' | tr '\n' ' ')" = 'done state.set ' ]; then ok; else bad "the done is not queued whole ahead of the state"; fi
+run push --repo example/coord-demo
+issue_is 102 closed 'Shipped.'; has '^refused [0-9A-Z]+ \(state\.set on #102\) \(exit 2\)'
+if [ "$(jq '[.[] | select((.issue_url | endswith("/issues/102")) and (.body | contains("Check it")))] | length' "$STUB_DIR/comments.json")" = 0 ]; then ok; else bad "the state was written before the done closed #102"; fi
+if [ "$(jq '[.[] | select((.issue_url | endswith("/issues/102")) and (.body | contains("## Decision: ship")))] | length' "$STUB_DIR/comments.json")" = 1 ]; then ok; else bad "the note is not on #102 once"; fi
+run push --repo example/coord-demo
+rc_is 0; has '^outbox empty$'
+# Through the queue, done writes nothing a done at that moment would
+# refuse, and a refusal stops every step: a Mission, a Task closed with
+# another Result, a Task another lead holds, and a note whose heading
+# another writer posted since with another body.
+fresh done-offline-refused
+done_setup
+edit_issue 101 '.state = "closed" | .body = "v1\n\n## Result\nOld.\n"'
+run claim 102 --lead "$A" --repo example/coord-demo
+STUB_OFFLINE=1 d 104 --key 'Decision: m' --note 'M.' --body 'Done.'
+rc_is 5
+STUB_OFFLINE=1 d 101 --body 'New.'
+rc_is 5
+STUB_OFFLINE=1 d 102 --key 'Decision: x' --note 'X.' --decided-by 'human via test' --body 'X.' --lead "$B"
+rc_is 5
+STUB_OFFLINE=1 d 106 --key 'Decision: drop' --note 'Not needed.' --body 'Dropped.'
+rc_is 5
+jq '. + [{id: 5101, issue_url: "https://api.github.com/repos/example/coord-demo/issues/106", user: {login: "someone"}, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", body: "<!-- coord:v1 kind=note -->\nActor: human\n\n## Decision: drop\n\nKeep it.\n"}]' "$STUB_DIR/comments.json" >"$STUB_DIR/c.new" && mv "$STUB_DIR/c.new" "$STUB_DIR/comments.json"
+p=$(posts)
+run push --repo example/coord-demo
+if [ "$(printf '%s\n' "$out" | grep -c '^refused ')" = 4 ]; then ok; else bad "the push did not refuse the four"; fi
+if [ "$(posts)" = "$p" ]; then ok; else bad "a refused done posted"; fi
+issue_is 104 open ''; issue_is 101 closed 'Old.'; issue_is 102 open '(to fill)'; issue_is 106 open '(to fill)'
+labels_are 102 '🙋 needs decision'
+run push --repo example/coord-demo
+rc_is 0; has '^outbox empty$'
+# A record on this machine runs it the same way.
+fresh done-local
+export BUNKER_DB="$STUB_DIR/local-done.db"
+run init --local --name l
+run issue-new --title 'A mission' --body 'Goal.' --label '🎯 mission'
+run issue-new --title 'A task' --body 'Work.' --parent 1
+run 'done' 2 --key 'Decision' --note 'Go.' --body 'Done.'
+rc_is 0; has '^posted note on #2: '; has '^closed #2 as completed$'
+run 'done' 1 --body 'Done.'
+rc_is 2; has '^coord: #1 is a Mission, and done finishes a Task'
 # Desks: a lead's scope is a set of desks; each desk's holder record (none,
 # held, left) says which lead covers it. $L1 is a lead started with no desk named.
 fresh desks

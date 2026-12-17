@@ -17,7 +17,7 @@ The page's Settings name the agent that runs workers (an agent
 registered OpenClaw project. Where it names Claude Code as the cell's
 worker host instead, follow "Claude Code workers" below.
 
-OpenClaw gives the commands you run no session id, so where record.md
+OpenClaw gives the commands you run no session id, so where `coord guide claim`
 says `--lead self`, pass your own session key whole (`--lead
 agent:main:main`, say): `coord` makes your id `<actor>/<key>`. The key
 stays through a reset, so the Tasks you claimed stay yours. `coord`
@@ -92,6 +92,11 @@ the announce text: the record is the Task. Then follow workers.md's "Reach
 the human". A hidden child has no `ask_user` (`docs/tools/ask-user.md`):
 what it cannot do within its tools it leaves on the Task as needs-action,
 and you bring it to the human.
+
+In the digest, an OpenClaw session shows how its last run ended (`last
+run done`, say), or `no run ended` while its first or a new run goes on,
+and also after a crash, which records no status: it does not prove a run
+goes on, so read the Task's latest note.
 
 ## Message, continue, stop
 
@@ -203,7 +208,7 @@ section replaces.
   Task does not already have the state you would set, then:
   - a state change: follow workers.md's "Reach the human". Under a
     Mission that names your cell as opening and deciding its Tasks
-    (record.md, "A Mission that names your cell"), take the next step
+    (`coord guide decisions`, "A Mission that names your cell"), take the next step
     first: decide a needs-decision it lets you decide (`Decided-by: lead`)
     and launch the Task's next session, or act on its result; a
     needs-action, and what it does not let you decide, still reach the

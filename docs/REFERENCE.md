@@ -409,10 +409,22 @@ memory; `coord doctor` reports where it is, whether it is on a local disk,
 and, once no write is queued, whether it agrees with GitHub. Every bunker
 on a computer shares this data directory, so the cache and a record kept
 there: a version whose `coord version` prints a higher `derived` number
-rebuilds what it derives from the record once, and an older version then
+brings what it derives from the record up to date once, and an older version then
 stops with `written by a newer coord; update bunker` and writes nothing
 until it is updated. The record loses nothing; a cache can be deleted and
 rebuilt, but a record on this machine stays at the newer version.
+
+The cache also keeps what a commit says, by its SHA, for the commits
+`coord claims` and `lead-digest` read: each claim's and desk holder's
+entry, and each change to the page. A commit never changes, so they read
+the lists of refs and of the page's commits live every time, and from
+GitHub only the commits not kept yet; a commit the lists no longer name is
+dropped. They open the cache file to read and to keep these alone, and
+skip the keeping when another `coord` is writing the file. The check
+before a write reads the claim live, never from the cache. One `coord`
+runs at most 32 `gh` calls at once, each one request; a read that syncs
+runs the repository check beside the sync, and the check is judged
+first.
 
 `coord find <words>` searches the cache: Issue titles and bodies, notes,
 the page and its entries, in any language. Matching ignores case and
@@ -765,7 +777,7 @@ too), a Run request or result, a stored file and a new Task never read a
 claim, from any session; a lead's `note --decided-by` and a lead's new
 Task (`issue-new --parent`) still read the scope ([Desks](#desks)). The gate is on the writes that change what
 another session acts on: `state`, `section-set`, `result-set`,
-`body-set`, `close`, and a note whose heading starts with `Session`. Each
+`body-set`, `close`, `done`, and a note whose heading starts with `Session`. Each
 reads that Issue's own claim, once. It writes when there is none, when it
 is its own `--lead`'s, or, for a worker, one that adopted its `--lead`.
 Before it refuses, it reads the Issue, and writes when it is closed. A
@@ -784,18 +796,18 @@ again when it is sent, as the session that queued it; `coord push` drops
 one it refuses, and what was dropped shows only in that run's error
 output.
 
-**When a claim ends.** `coord close` ends it, and so does `coord state
-<task> needs-decision` or `waiting` under the holder's id, the lead's or
-its worker's: the next turn is another's, so the Task is free while it
-waits. `needs-action` and `clear` keep it: the holder acts next. The lead
-claims again when it next launches there. When the release after such a
-write fails, the write stands (exit 0), and `coord` warns that the claim
-stays and names `coord release`. Nothing ends a claim by time: a
-time-to-live needs a lease renewed on a period (a Kubernetes Lease), and
-a lead waiting on its worker is alive and silent. A stale claim ends by
-evidence or by a named human act (Terraform `force-unlock`, Git LFS
-`unlock --force`). A claim left on a Task closed on the web counts as
-free.
+**When a claim ends.** `coord close` or `coord done` ends it, and so does
+`coord state <task> needs-decision` or `waiting` under the holder's id,
+the lead's or its worker's: the next turn is another's, so the Task is
+free while it waits. `needs-action` and `clear` keep it: the holder acts
+next. The lead claims again when it next launches there. When the release
+after such a write fails, the write stands (exit 0), and `coord` warns
+that the claim stays and names `coord release`. Nothing ends a claim by
+time: a time-to-live needs a lease renewed on a period (a Kubernetes
+Lease), and a lead waiting on its worker is alive and silent. A stale
+claim ends by evidence or by a named human act (Terraform `force-unlock`,
+Git LFS `unlock --force`). A claim left on a Task closed on the web
+counts as free.
 
 **A takeover by `coord` itself.** Claude Code gives a session a new id on
 `/clear` and on a fork; a resume, a compaction and Remote Control keep
@@ -1051,7 +1063,7 @@ cannot ask it for you.
   queued, a `--body-file` one included), `coord guide`, `sync`, `push`,
   and writes whose text is in the command: `note`, `state`, `request`,
   `result`, `issue-new`, `body-set`, `section-set`, `result-set`, `close`,
-  `claim`, `release`, the desk commands, `page-line` without `--key`
+  `done`, `claim`, `release`, the desk commands, `page-line` without `--key`
   (it adds a Preferences line to the page of a record on this machine),
   with `--body` or `--body-line`,
   and `--repo`, which can name another private repository your `gh` login

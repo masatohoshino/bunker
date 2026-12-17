@@ -92,7 +92,8 @@ this repository alone: the public repository is one commit that
   It is the core and points to `references/` beside it, which holds the
   procedures it prints with `coord guide <topic>` before the step that
   needs them, a closed list of topics in `cmd/coord/claude.go` (recall, reading
-  with a small budget, Runs, notes and states, files, and the page:
+  with a small budget, Runs, notes and states, bodies and new Issues,
+  files, and the page:
   `references/page.md`, the shared-memory format; also the plugin
   README's "Mission and Task" as `mission`, and the CHANGELOG's sections since a
   version as `changes`), so it stays within Codex's 8000 bytes.
@@ -145,9 +146,16 @@ this repository alone: the public repository is one commit that
   skill that holds host-specific procedures. Its SKILL.md is
   the core and points to `references/` beside it, which holds the
   procedures it prints with `coord guide` before the step that needs them (launch, workers,
-  writes and decisions, publishing, the digest, the report format, the
-  handover, and a lead in OpenClaw), so each SKILL.md stays within Codex's
-  8000 bytes.
+  writes, decisions, Missions and Tasks, desks, the claim, publishing, the
+  digest, the report format, the handover, and a lead in OpenClaw), so
+  each SKILL.md stays within Codex's 8000 bytes. Each use reads only the
+  topics it names: a lead's note or state reads `write` (the worker
+  skill's, which owns how a note, a state and a close are made) and
+  `record` (the lead's rules on top). For each use its rows list,
+  `tests/docs-tests.sh` checks that a phrase of each listed rule's
+  sentence is in what that use reads and that SKILL.md sends the agent
+  there, and it bounds the bytes a lead's or a worker's note and a
+  lead's start read.
 - `skills/bunker/scripts/lead-digest`: a read-only bash script that
   runs `coord lead-digest`, which prints the digest; for the full digest it
   passes `--host-sessions`, and `coord` reads each host's session list it

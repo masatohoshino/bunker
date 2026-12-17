@@ -327,27 +327,82 @@ func parseEntry(task, sha, msg string) *claimEntry {
 
 func claimPath(p string) string { return "repos/" + repo + "/git/" + p }
 
+// board is what readBoard reads: claims and desks, ok, and e, gh's error
+// for the first commit that could not be read, which the reader prints;
+// keep stores the commit details read.
+type board struct {
+	claims, desks map[string]*claimEntry
+	ok            bool
+	e             []byte
+	details
+}
+
+// boardSoon is the board, read in the background from the command's
+// start, beside the repository check and the sync.
+var boardSoon chan board
+
+// readBoardSoon starts readBoard(listed) in the background; on a local
+// record, which answers in this process, it reads it at once.
+func readBoardSoon(listed func(tasks []string)) {
+	boardSoon = make(chan board, 1)
+	if local != nil {
+		boardSoon <- readBoard(listed)
+		return
+	}
+	go func() { boardSoon <- readBoard(listed) }()
+}
+
+// takeBoard is the board: the one read in the background, else read now.
+// It prints gh's error, and keeps the commit details read.
+func takeBoard() board {
+	var b board
+	if c := boardSoon; c != nil {
+		boardSoon, b = nil, <-c
+	} else {
+		b = readBoard(nil)
+	}
+	os.Stderr.Write(b.e)
+	b.keep()
+	return b
+}
+
 // boardEntries reads every claim and every desk's holder record in one
 // listing, for the digest and coord claims: Task number, and desk, to entry.
 // A repository with no commit has no refs, so it has none. ok is false when
-// they cannot be read.
+// they cannot be read, after gh's error for the first commit that could not.
 func boardEntries() (claims, desks map[string]*claimEntry, ok bool) {
+	b := takeBoard()
+	return b.claims, b.desks, b.ok
+}
+
+// readBoard reads the board. The listing is read live; the commits it
+// names come from the commit details kept by SHA, and those not kept are
+// read in parallel. listed, when not nil, is given the claimed Tasks once
+// the listing is read, before the commits are.
+func readBoard(listed func(tasks []string)) board {
 	out, e, ok := ghErr(nil, "--paginate", claimPath("matching-refs/bunker/?per_page=100"))
 	if !ok {
-		return nil, nil, strings.Contains(string(e), "HTTP 409")
+		return board{ok: strings.Contains(string(e), "HTTP 409")}
 	}
 	vs, ok := decodeAll(out)
 	if !ok {
-		return nil, nil, false
+		return board{}
 	}
-	claims, desks = map[string]*claimEntry{}, map[string]*claimEntry{}
+	type want struct {
+		to     map[string]*claimEntry
+		n, sha string
+	}
+	var wants []want
+	var shas, tasks []string
+	claims, desks := map[string]*claimEntry{}, map[string]*claimEntry{}
 	for _, v := range vs {
 		a, _ := v.([]interface{})
 		for _, r := range a {
 			ref := jStr(jGet(r, "ref"))
 			sha := jStr(jGet(jGet(r, "object"), "sha"))
 			to, n := claims, strings.TrimPrefix(ref, claimPrefix)
-			if strings.HasPrefix(ref, deskRefPrefix) {
+			desk := strings.HasPrefix(ref, deskRefPrefix)
+			if desk {
 				to, n = desks, strings.TrimPrefix(ref, deskRefPrefix)
 				if !deskRx.MatchString(n) {
 					continue
@@ -358,12 +413,24 @@ func boardEntries() (claims, desks map[string]*claimEntry, ok bool) {
 			if sha == "" {
 				continue
 			}
-			if to[n], ok = entryRead(n, sha); !ok {
-				return nil, nil, false
+			wants = append(wants, want{to, n, sha})
+			shas = append(shas, sha)
+			if !desk {
+				tasks = append(tasks, n)
 			}
 		}
 	}
-	return claims, desks, true
+	if listed != nil {
+		listed(tasks)
+	}
+	d := readDetails(refDetail, shas, func(sh string) string { return claimPath("commits/" + sh) }, commitMessage)
+	for _, w := range wants {
+		if a, bad := d.failed[w.sha]; bad {
+			return board{e: a.e, details: d}
+		}
+		w.to[w.n] = parseEntry(w.n, w.sha, d.got[w.sha])
+	}
+	return board{claims: claims, desks: desks, ok: true, details: d}
 }
 
 func isNumber(s string) bool { return s != "" && s[0] != '0' && strings.Trim(s, "0123456789") == "" }
@@ -500,7 +567,13 @@ func isClosed(issue map[string]interface{}) bool { return jStr(issue["state"]) =
 
 // readIssue reads one Issue, nil when it cannot be read.
 func readIssue(n string) map[string]interface{} {
-	out, ok := ghQuiet("repos/" + repo + "/issues/" + n)
+	return issueOf(ghQuiet(issuePath(n)))
+}
+
+func issuePath(n string) string { return "repos/" + repo + "/issues/" + n }
+
+// issueOf is an Issue read from GitHub, nil when it could not be.
+func issueOf(out []byte, ok bool) map[string]interface{} {
 	if !ok {
 		return nil
 	}
@@ -576,7 +649,7 @@ func leadGate() {
 		}
 	}
 	if deskArmed {
-		if it = readIssue(issue); it == nil {
+		if it = gateRead(issue); it == nil {
 			die("cannot read #" + issue + " to check its desk; nothing written")
 		}
 		if why := deskWhy(issue, it, "nothing written"); why != "" {
@@ -595,7 +668,7 @@ func leadGate() {
 		return
 	}
 	if it == nil {
-		it = readIssue(issue)
+		it = gateRead(issue)
 	}
 	if it == nil {
 		die("cannot read #" + issue + " to check its claim; nothing written")
@@ -618,6 +691,17 @@ func leadGate() {
 		}
 	}
 	refuseHeld(issue, it, e, "nothing written", why)
+}
+
+// gateIssue is the Task coord done read just before its gate, which the
+// gate takes instead of reading it again.
+var gateIssue map[string]interface{}
+
+func gateRead(n string) map[string]interface{} {
+	if gateIssue != nil {
+		return gateIssue
+	}
+	return readIssue(n)
 }
 
 // releaseDone removes the claim when coord close has closed the Task, or
@@ -785,12 +869,49 @@ func cmdRelease() {
 	}
 }
 
+// claimsIssues are the claimed Tasks, read live, beside their claims'
+// commits; claimsRead is closed once they are.
+var (
+	claimsIssues map[string]ghAnswer
+	claimsRead   chan struct{}
+)
+
+// claimsSoon starts coord claims' reads (readBoardSoon): the board, and
+// each claimed Task once the listing names them.
+func claimsSoon() {
+	readBoardSoon(func(tasks []string) {
+		claimsRead = make(chan struct{})
+		get := func() {
+			defer close(claimsRead)
+			var paths []string
+			for _, n := range tasks {
+				paths = append(paths, issuePath(n))
+			}
+			claimsIssues = map[string]ghAnswer{}
+			for i, a := range ghEach(paths) {
+				claimsIssues[tasks[i]] = a
+			}
+		}
+		if local != nil {
+			get()
+		} else {
+			go get()
+		}
+	})
+}
+
 // cmdClaims lists each claim: the Task, its holder, since when, the last
 // change to the Task, and whether it is closed.
 func cmdClaims() {
+	if boardSoon == nil {
+		claimsSoon()
+	}
 	es, _, ok := boardEntries()
 	if !ok {
 		die("cannot read the claims of " + repo + " (" + claimPrefix + ")")
+	}
+	if claimsRead != nil {
+		<-claimsRead
 	}
 	var ns []string
 	for n := range es {
@@ -803,7 +924,7 @@ func cmdClaims() {
 	})
 	a := []interface{}{}
 	for _, n := range ns {
-		e, it := es[n], readIssue(n)
+		e, it := es[n], issueOf(claimsIssues[n].out, claimsIssues[n].ok)
 		title, last, closed := jStr(it["title"]), jStr(it["updated_at"]), it != nil && isClosed(it)
 		if jsonOut {
 			num, _ := strconv.Atoi(n)

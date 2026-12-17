@@ -517,6 +517,20 @@ func leadHasLabel(item interface{}, keep func(string) bool) bool {
 }
 
 func cmdLeadDigest() {
+	// One clock for the whole digest. What it reads live (the claims, the
+	// page's commits) is read in the background from here, beside the
+	// repository check and the sync.
+	leadNow = float64(time.Now().UnixNano()) / 1e9
+	if s := os.Getenv("LEAD_DIGEST_NOW"); s != "" {
+		leadNow = leadSecs(s)
+	}
+	if local == nil {
+		readBoardSoon(nil)
+		if !briefOpt {
+			pageSoon = make(chan pageHistory, 1)
+			go func() { pageSoon <- readPage(pageSince(leadNow)) }()
+		}
+	}
 	useCache(false)
 	if !cacheOn {
 		die("no cache of " + repo + " to read (GitHub cannot be reached, or answered with an error)")
@@ -584,12 +598,7 @@ func cmdLeadDigest() {
 
 func leadPrint(rec map[string]interface{}, recItems []interface{}, threads map[string][]*leadComment, order []string,
 	sessions []map[string]interface{}, note string) {
-	var nowsec float64
-	if s := os.Getenv("LEAD_DIGEST_NOW"); s == "" {
-		nowsec = float64(time.Now().UnixNano()) / 1e9
-	} else {
-		nowsec = leadSecs(s)
-	}
+	nowsec := leadNow
 	sec, frac := math.Modf(nowsec)
 	clock = func() time.Time { return time.Unix(int64(sec), int64(frac*1e9)) }
 	today := time.Unix(int64(sec), int64(frac*1e9)).In(time.Local).Format("2006-01-02")
@@ -1185,6 +1194,51 @@ func leadPrint(rec map[string]interface{}, recItems []interface{}, threads map[s
 // page's): older commits changed the list of entries from
 // before the page, so they are not shown, and of that commit only the lines
 // it added are, the lines it removed being that list.
+// leadNow is the digest's time, in seconds: LEAD_DIGEST_NOW, else when
+// it started.
+var leadNow float64
+
+// pageSince is when the page's history shown at nowsec begins:
+// contextMaxDays before.
+func pageSince(nowsec float64) string {
+	return time.Unix(int64(nowsec)-contextMaxDays*86400, 0).UTC().Format(time.RFC3339)
+}
+
+// pageHistory is the page's commits since a time, newest first, and what
+// each changed in the page by SHA (patches, as pagePatches keeps them);
+// ok is false when the list cannot be read.
+type pageHistory struct {
+	list []interface{}
+	details
+	ok bool
+}
+
+// pageSoon is the digest's pageHistory, read in the background.
+var pageSoon chan pageHistory
+
+// readPage reads the list live, and what each commit changed from the
+// commit details kept by SHA, the rest in parallel. It writes nothing.
+func readPage(since string) pageHistory {
+	b, ok := ghQuiet("--paginate", "repos/"+repo+"/commits?path="+pagePath+"&since="+since+"&per_page=100")
+	pages, good := decodeAll(b)
+	var list []interface{}
+	for _, pg := range pages {
+		a, isList := pg.([]interface{})
+		good = good && isList
+		list = append(list, a...)
+	}
+	if !ok || !good || len(pages) == 0 {
+		return pageHistory{}
+	}
+	var shas []string
+	for _, c := range list {
+		shas = append(shas, jStr(jGet(c, "sha")))
+	}
+	d := readDetails(pageDetail(pagePath), shas, func(sh string) string { return "repos/" + repo + "/commits/" + sh },
+		func(b []byte) (string, bool, bool) { return pagePatches(b, pagePath) })
+	return pageHistory{list, d, true}
+}
+
 func leadPage(nowsec float64) (prefs, changes []string) {
 	const page = pagePath
 	prefs = []string{"== Preferences (" + page + ")"}
@@ -1219,20 +1273,20 @@ func leadPage(nowsec float64) (prefs, changes []string) {
 		}
 	}
 	out := []string{}
-	since := time.Unix(int64(nowsec)-contextMaxDays*86400, 0).UTC().Format(time.RFC3339)
+	since := pageSince(nowsec)
 	out = append(out, "== Changes to the page (last "+strconv.Itoa(contextMaxDays)+" days)")
 	if local != nil {
 		return prefs, append(out, localPageNotes(since)...)
 	}
-	b, ok := ghQuiet("--paginate", "repos/"+repo+"/commits?path="+page+"&since="+since+"&per_page=100")
-	pages, good := decodeAll(b)
-	var list []interface{}
-	for _, pg := range pages {
-		a, isList := pg.([]interface{})
-		good = good && isList
-		list = append(list, a...)
+	var r pageHistory
+	if c := pageSoon; c != nil {
+		pageSoon, r = nil, <-c
+	} else {
+		r = readPage(since)
 	}
-	if !ok || !good || len(pages) == 0 {
+	r.keep()
+	list, changed := r.list, r.got
+	if !r.ok {
 		return prefs, append(out, "(cannot read the commits to "+page+" from GitHub)")
 	}
 	if len(list) == 0 {
@@ -1260,20 +1314,17 @@ func leadPage(nowsec float64) (prefs, changes []string) {
 			short = short[:7]
 		}
 		out = append(out, when+"  "+who+"  "+short)
-		d, ok := ghQuiet("repos/" + repo + "/commits/" + sha)
-		dv, good := decode(d)
-		if !ok || !good {
+		d, ok := changed[sha]
+		var patches []string
+		if !ok || json.Unmarshal([]byte(d), &patches) != nil {
 			out = append(out, "    (cannot read this commit's lines from GitHub)")
 			continue
 		}
 		var lines []string
 		heads := map[string]bool{}
 		dropped := false
-		for _, f := range jList(jGet(dv, "files")) {
-			if jStr(jGet(f, "filename")) != page {
-				continue
-			}
-			for _, l := range strings.Split(jStr(jGet(f, "patch")), "\n") {
+		for _, patch := range patches {
+			for _, l := range strings.Split(patch, "\n") {
 				if (strings.HasPrefix(l, "+") || strings.HasPrefix(l, "-")) && strings.TrimSpace(l[1:]) != "" {
 					lines = append(lines, l)
 				}
@@ -1334,8 +1385,8 @@ func leadSplit(s, sep string) []string {
 // localPageNotes are, on a local record, the notes coord page-line left
 // since then, newest last, the history the page itself does not keep.
 func localPageNotes(since string) []string {
-	rows, err := cache.db.Query(`select n.at, n.actor, n.text, i.number from note n join item i on i.id = n.item
-		where n.at >= ? and n.text like '%Page: Preferences line %' order by n.at`, since)
+	rows, err := cache.db.Query(`select n.at, n.actor, `+noteText("n")+`, i.number from note n join item i on i.id = n.item
+		where n.at >= ? and `+noteText("n")+` like '%Page: Preferences line %' order by n.at`, since)
 	if err != nil {
 		return []string{"(cannot read the notes page-line left)"}
 	}

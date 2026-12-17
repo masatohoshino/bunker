@@ -46,7 +46,8 @@
 #   STUB_RELEASE_RACE=1    once, another writer creates the release just before ours,
 #                          so ours is refused (HTTP 422)
 #   STUB_BOARD_FAIL=1      a read of Task claims fails with HTTP 502
-#   STUB_BOARD_COMMIT_FAIL=1 a claim's commit fails with HTTP 502
+#   STUB_BOARD_COMMIT_FAIL=1 a claim's commit fails with HTTP 502;
+#                          =read, reading one fails that way
 #   STUB_BOARD_RACE=ID     once, another lead (ID) claims the Task just before our ref
 #                          is created or moved; claims live in $STUB_DIR/board
 #                          (Task number -> commit sha) and board-commits (sha -> message);
@@ -56,6 +57,8 @@
 #                          =offline, as gh does when GitHub cannot be reached
 #   STUB_ISSUE_FAIL=N      a direct read of Issue N fails with HTTP 502
 #   STUB_BLOB_FAIL=1       a blob read (git/blobs/SHA) fails with HTTP 502
+#   STUB_PAGE_NO_FILES=1   a single commit's read (commits/SHA) answers without its
+#                          files, as GitHub may once
 #   STUB_MOVE_RACE=1       once, another commit lands on the default branch just before
 #                          a move's ref update, so that update is not a fast forward
 #   STUB_BRANCHES="a b/c"  the repository's branches (default main); a contents
@@ -68,6 +71,7 @@
 #   STUB_OFFLINE=1         every call fails as gh does when GitHub cannot be reached
 #   STUB_OFFLINE=after-post a comment post lands, then the answer is lost the same way
 #   STUB_OFFLINE=at-post   a comment post fails that way and does not land; other calls answer
+#   STUB_OFFLINE=at-label  removing an Issue label fails that way; other calls answer
 #   STUB_BAD_JSON=1        the Issues listing is not JSON
 #   STUB_PAGE_SIZE=N       an api -i listing is served N rows a page, with a Link header,
 #                          and a release names only its first N assets
@@ -352,7 +356,8 @@ case "$method $rest" in
       'map(select(any(.files[]; .filename == $p) and ($s == "" or .commit.author.date >= $s)) | del(.files))' "$d/page-commits.json" ;;
   "GET commits/"*)
     [ -f "$d/page-commits.json" ] || notfound
-    jq -e --arg s "${rest#commits/}" '.[] | select(.sha == $s)' "$d/page-commits.json" || notfound ;;
+    jq -e --arg s "${rest#commits/}" --arg n "${STUB_PAGE_NO_FILES:-}" \
+      '.[] | select(.sha == $s) | if $n != "" then del(.files) else . end' "$d/page-commits.json" || notfound ;;
   "GET git/blobs/"*)
     [ -z "${STUB_BLOB_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     case "$accept" in application/vnd.github.raw+json) ;; *) echo "stub gh: a blob's bytes need Accept: application/vnd.github.raw+json" >&2; exit 64 ;; esac
@@ -432,7 +437,7 @@ case "$method $rest" in
     [ -f "$f" ] || notfound
     jq -n --arg r "refs/${rest#git/ref/}" --arg s "$(cat "$f")" '{ref: $r, object: {sha: $s, type: "commit"}}' ;;
   "POST git/commits")
-    [ -z "${STUB_BOARD_COMMIT_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    [ "${STUB_BOARD_COMMIT_FAIL:-}" != 1 ] || { echo "gh: HTTP 502" >&2; exit 1; }
     if [ -n "${STUB_EMPTY:-}" ] && [ ! -d "$d/files" ]; then
       echo '{"message":"Git Repository is empty."}'; echo "gh: Git Repository is empty. (HTTP 409)" >&2; exit 1
     fi
@@ -454,6 +459,7 @@ case "$method $rest" in
     printf '%s' "$body" | jq -r '.parents // [] | .[0] // ""' | tr -d '\n' >"$d/board-parents/$sha"
     jq -n --arg s "$sha" --rawfile m "$d/board-commits/$sha" '{sha: $s, message: $m}' ;;
   "GET git/commits/"*)
+    [ "${STUB_BOARD_COMMIT_FAIL:-}" != read ] || { echo "gh: HTTP 502" >&2; exit 1; }
     f="$d/board-commits/${rest#git/commits/}"
     [ -f "$f" ] || notfound
     jq -n --arg s "${rest#git/commits/}" --rawfile m "$f" '{sha: $s, message: $m}' ;;
@@ -587,6 +593,7 @@ case "$method $rest" in
     n=${rest#issues/}; n=${n%%/*}
     enc=${rest##*/labels/}
     name=$(printf '%b' "${enc//%/\\x}")
+    [ "${STUB_OFFLINE:-}" != at-label ] || offline
     [ -z "${STUB_LABEL_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     labels_of "$n" | jq -e --arg l "$name" 'any(.[]; .name == $l)' >/dev/null || notfound
     [ -n "${STUB_LABEL_IGNORE:-}" ] || set_labels "$n" "map(select(. != $(jq -n --arg l "$name" '$l')))"

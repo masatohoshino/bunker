@@ -317,11 +317,11 @@ func cmdDigest() {
 	line("# coord digest " + repo + " (results since " + s + ")")
 	// A Run is not the human's turn, but an agent asked what waits reads this.
 	if cacheOn {
-		if turn, _ := turnItems(); len(turn) > 0 {
-			line("# on the human's turn (coord turn shows each with its note): " + strconv.Itoa(len(turn)))
+		if turn := turnItems(); len(turn) > 0 {
+			line("# on the human's turn (coord turn --with-notes shows each with its note): " + strconv.Itoa(len(turn)))
 			n := lim(len(turn))
-			for _, l := range turn[:n] {
-				line("TURN  " + l)
+			for _, t := range turn[:n] {
+				line("TURN  " + t.line)
 			}
 			if n < len(turn) {
 				line("(" + strconv.Itoa(len(turn)-n) + " more: coord turn)")

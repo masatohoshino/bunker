@@ -16,7 +16,7 @@ Where the lead runs and how it starts and ends: the page's Settings.
      session's own name can be any. Its first claim or gated write through `lead-coord` on each
      of the old lead's Tasks takes it over, since the session list shows
      the old one not live, and adopts the old id,
-     so the old lead's workers write on (record.md, "Desks"). If
+     so the old lead's workers write on (`coord guide claim`). If
      the old one is still live, the write is refused: the human ends it,
      or decides. On another machine, the old lead releases each claim
      first (`coord claims` lists them). The new lead needs no briefing from the old one.

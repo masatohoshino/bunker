@@ -89,7 +89,7 @@ human and the host.
 - The one exception is a delegation, a Settings line saying what the lead
   may decide without asking. Only the lead honours it, only within the
   gate outside the record that the line names, and never for a launch; it adds
-  nothing to what the host allows. `references/record.md` of the lead skill, `bunker` ("A
+  nothing to what the host allows. `references/decisions.md` of the lead skill, `bunker` ("A
   delegation on the page") holds the rule, and H8 its gap.
 - A session launched for a Task does not change the page: it proposes a
   line in a note on its Task. The page changes in a session the human is

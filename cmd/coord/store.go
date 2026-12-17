@@ -24,7 +24,7 @@ import (
 
 const (
 	schemaVersion  = 1 // event, the *_ref tables, outbox, sync_mark
-	derivedVersion = 4 // fold rules, parsing and normalization of item, note, link, context_entry, and the search index
+	derivedVersion = 5 // fold rules, parsing and normalization of item, note, link, context_entry, and the search index
 )
 
 // version is the bunker release, set by tools/build-coord.
@@ -63,12 +63,41 @@ create unique index item_number on item(number);
 create table note(event text primary key, item text not null, at text not null, actor text not null,
   marker_kind text, run text, heading text, headers text not null,
   login text, app text,
-  text text not null, edited_at text, search text not null);
+  text text, edited_at text, search text not null);
 create index note_item on note(item, at);
 create table link(src text not null, dst text not null, kind text not null,
   primary key(src, dst, kind));
 create table context_entry(path text primary key, sha text not null, title text, type text,
   status text, text text not null, search text not null);
+`
+
+// A note's text is, unless an edit changed it, the text of the event that
+// added it, which event.data already holds: note.text is then NULL rather
+// than a second copy, and every query reads the text through noteText. NULL,
+// not "", since an edit can empty a note, and a query that read note.text
+// alone gets NULL, which no string takes, instead of an empty text.
+
+// noteText is the SQL for the text of the note row n.
+func noteText(n string) string {
+	return `coalesce(` + n + `.text, (select json_extract(ne.data, '$.text') from event ne where ne.id = ` + n + `.event))`
+}
+
+// noteTextValue is the SQL a fold writes note.text with, taking the text and
+// the note's event: NULL when json_extract gives that very text back from
+// the event, so noteText reads what was written.
+const noteTextValue = `nullif(?, (select json_extract(data, '$.text') from event where id = ?))`
+
+// indexSQL adds the indexes that keep lookups from growing with the record:
+// an item's children and their count (item_parent), a local record's next
+// comment id and a comment found by its id (event_comment_id), and the newest
+// decisions (note_decided). Every open runs it, so a file an earlier coord
+// made gets them; they change no row, so neither version changes, and an
+// earlier coord reads the file and keeps them up to date as it writes.
+const indexSQL = `
+create index if not exists item_parent on item(parent, open);
+create index if not exists event_comment_id on event(cast(json_extract(data, '$.id') as integer))
+  where kind in ('note.add', 'state.set');
+create index if not exists note_decided on note(at) where json_extract(headers, '$."Decided-by"') is not null;
 `
 
 // The search index (store spec §8.3): one FTS5 trigram index over the search
@@ -181,6 +210,8 @@ type store struct {
 	// it moves to, and whether that move is done.
 	mode, name, target string
 	done               bool
+
+	upgraded bool // this run upgraded the file's derived layer (upgradeDerived)
 }
 
 // querier is a connection or an open transaction. With one connection, a
@@ -334,20 +365,34 @@ func (s *store) open(create bool, prep func() error) error {
 	// OR REPLACE ever removed a row, the row would fire its delete trigger.
 	// No write relies on it today: fold deletes an item, its notes and
 	// links before it inserts them again.
-	dsn += "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=recursive_triggers(1)&_txlock=immediate"
+	// journal_size_limit: once a checkpoint has copied the WAL back, the
+	// file is cut to SQLite's automatic checkpoint size (1000 pages of 4096
+	// bytes), not left at the largest write it held, which the next command
+	// would read again; closeStores removes it at exit.
+	dsn += "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=recursive_triggers(1)&_pragma=journal_size_limit(4096000)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return err
 	}
 	db.SetMaxOpenConns(1)
 	s.db = db
+	openDBs = append(openDBs, db)
 	// busy_timeout does not cover the lock a first connection takes to turn a
 	// new file to WAL, so another process creating the cache at the same
 	// moment answers SQLITE_BUSY at once: retry for as long as the timeout
 	// promises, rather than leave the shared cache.
-	for wait := time.Now().Add(openWait); ; {
+	// While a compaction runs (compact), the coord running it holds the
+	// file for longer than the timeout on a large record: wait it out.
+	start := time.Now()
+	for wait := start.Add(openWait); ; {
 		err = prep()
-		if err == nil || !isBusy(err) || time.Now().After(wait) {
+		if err == nil || !isBusy(err) {
+			break
+		}
+		if s.compactRunning() {
+			wait = start.Add(s.compactWait())
+		}
+		if time.Now().After(wait) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -356,7 +401,104 @@ func (s *store) open(create bool, prep func() error) error {
 		db.Close()
 		return err
 	}
+	// Without it every fold is a whole one (foldCache.changed).
+	db.Exec(foldChangedSQL)
+	s.compact()
 	return nil
+}
+
+// openDBs are the databases this run opened, which closeStores closes.
+var openDBs []*sql.DB
+
+// closeStores closes every database at exit: the last connection to a file
+// copies its WAL back and removes it, so no WAL is left between commands.
+// A connection still in use (exit inside a transaction) stays open, and its
+// write is rolled back as before.
+func closeStores() {
+	for _, db := range openDBs {
+		db.Close()
+	}
+	openDBs = nil
+}
+
+// compact runs once after an upgrade (upgradeDerived): it merges the search
+// index, which the writes since its last rebuild left in many segments, and
+// gives back the pages the upgrade freed. Each step is its own transaction
+// and safe to run again; the mark, the time of the upgrade, stays until
+// both are done. It needs about twice the file's size free on disk for a
+// moment: the WAL and VACUUM's copy.
+//
+// The coord that upgraded the file runs it. Another one that finds it due
+// runs it only once the mark is older than compactWait, the upgrading coord
+// having stopped before it was done, and only if no coord holds the file;
+// until it is done, that coord's open and writes wait for the file. One
+// that fails for a reason other than a held file (a full disk) moves the
+// mark a day ahead, so that at most one command a day pays for another
+// try, and every command until then works as without a mark.
+func (s *store) compact() {
+	at, due := s.compactMark()
+	if !due {
+		return
+	}
+	now := time.Now()
+	if !s.upgraded {
+		switch {
+		case now.Before(at):
+			return
+		case now.Sub(at) < s.compactWait():
+			s.db.Exec(`pragma busy_timeout = ` + strconv.FormatInt(s.compactWait().Milliseconds(), 10))
+			return
+		}
+		s.db.Exec(`pragma busy_timeout = 0`)
+	}
+	_, err := s.db.Exec(`insert into search_fts(search_fts) values('optimize')`)
+	if err == nil {
+		_, err = s.db.Exec(`vacuum`)
+	}
+	s.db.Exec(`pragma busy_timeout = 5000`)
+	switch {
+	case err == nil:
+		s.db.Exec(`delete from meta where key = 'compact'`)
+	case !isBusy(err):
+		metaSet(s.db, "compact", now.Add(compactRetry).UTC().Format("2006-01-02T15:04:05.000Z"))
+	}
+}
+
+// compactRetry is how long a failed compaction waits before the next try.
+const compactRetry = 24 * time.Hour
+
+// compactMark is the time of the file's compaction mark, and whether it has
+// one; a mark that is not a time reads as long past.
+func (s *store) compactMark() (time.Time, bool) {
+	if s.path == "" {
+		return time.Time{}, false
+	}
+	m := metaGet(s.db, "compact")
+	if m == "" {
+		return time.Time{}, false
+	}
+	t, _ := time.Parse(time.RFC3339, m)
+	return t, true
+}
+
+// compactRunning says a compaction is most likely running in another coord:
+// the mark is younger than compactWait.
+func (s *store) compactRunning() bool {
+	at, due := s.compactMark()
+	return due && !time.Now().Before(at) && time.Since(at) < s.compactWait()
+}
+
+// compactWait is how long a coord waits for a compaction another runs: at
+// least openWait, and three times what one took where it was measured,
+// about 130 MB a second (1.4 GB in 11 seconds, 150 MB in 1).
+func (s *store) compactWait() time.Duration {
+	d := openWait
+	if fi, err := os.Stat(s.path); err == nil {
+		if c := time.Duration(fi.Size()/(130<<20/3)) * time.Second; c > d {
+			d = c
+		}
+	}
+	return d
 }
 
 // openWait is how long opening a cache waits for another process's lock.
@@ -407,6 +549,11 @@ func (s *store) prepare() error {
 		if tx.QueryRow(`select count(*) from outbox`).Scan(&queued) == nil && queued > 0 {
 			return errOlderQueued
 		}
+		// The search index first: its own tables, listed before it once a
+		// VACUUM has rewritten the file, cannot go before it.
+		if _, err := tx.Exec(searchDropSQL); err != nil {
+			return err
+		}
 		rows, err := tx.Query(`select name from sqlite_master where type = 'table' and name not like 'sqlite_%'`)
 		if err != nil {
 			return err
@@ -451,20 +598,80 @@ func (s *store) prepare() error {
 	if r := metaGet(tx, "remote"); r != s.remote {
 		return errOtherRemote
 	}
+	if _, err := tx.Exec(commitDetailSQL); err != nil {
+		return err
+	}
 	s.instance = metaGet(tx, "instance")
 	if dv, _ := strconv.Atoi(metaGet(tx, "derived_version")); dv != derivedVersion {
 		if dv > derivedVersion {
 			return errNewerSchema
 		}
-		if err := rebuildDerived(tx, s.remote); err != nil {
-			return err
-		}
-		if err := metaSet(tx, "derived_version", strconv.Itoa(derivedVersion)); err != nil {
+		if err := s.upgradeDerived(tx, dv); err != nil {
 			return err
 		}
 	}
+	if _, err := tx.Exec(indexSQL); err != nil {
+		return err
+	}
 	tx.QueryRow(`select mark from sync_mark where remote = ? and stream = 'synced'`, s.remote).Scan(&s.synced)
 	return tx.Commit()
+}
+
+// upgradeDerived brings the derived layer of a file an earlier coord wrote,
+// at derived version dv, to this one. From 4 only note.text changed: the
+// copies of event texts are cleared in place, under a second on a record of
+// 880 items, where a rebuild takes ten and holds every other coord's write
+// off the file meanwhile. An older version is rebuilt. Either way the file
+// is compacted once the transaction is in (compact).
+func (s *store) upgradeDerived(tx *sql.Tx, dv int) error {
+	if err := relaxNoteText(tx); err != nil {
+		return err
+	}
+	if dv == 4 {
+		if _, err := tx.Exec(`update note set text = null
+			where text = (select json_extract(e.data, '$.text') from event e where e.id = note.event)`); err != nil {
+			return err
+		}
+	} else if err := rebuildDerived(tx, s.remote); err != nil {
+		return err
+	}
+	if err := metaSet(tx, "derived_version", strconv.Itoa(derivedVersion)); err != nil {
+		return err
+	}
+	s.upgraded = true
+	return metaSet(tx, "compact", nowMS())
+}
+
+// relaxNoteText lets note.text of a file made before derived version 5 be
+// NULL: SQLite changes no stored row for it, so the table's definition is
+// edited as its documentation describes for removing a NOT NULL constraint
+// (lang_altertable.html, "Making Other Kinds Of Table Schema Changes"):
+// in the transaction, with the schema version raised so every connection
+// reads the definition again.
+func relaxNoteText(tx *sql.Tx) error {
+	const notNull, null = "text text not null, edited_at", "text text, edited_at"
+	var def string
+	if err := tx.QueryRow(`select sql from sqlite_master where type = 'table' and name = 'note'`).Scan(&def); err != nil {
+		return err
+	}
+	if !strings.Contains(def, notNull) {
+		return nil
+	}
+	var v int
+	if err := tx.QueryRow(`pragma schema_version`).Scan(&v); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`pragma writable_schema = on`,
+		`update sqlite_master set sql = replace(sql, '` + notNull + `', '` + null + `') where type = 'table' and name = 'note'`,
+		`pragma schema_version = ` + strconv.Itoa(v+1),
+		`pragma writable_schema = off`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rebuildDerived refolds every item from its events and rebuilds the search
@@ -507,7 +714,13 @@ func rebuildDerived(tx *sql.Tx, remote string) error {
 	if err := fixKeys(tx); err != nil {
 		return err
 	}
-	_, err = tx.Exec(searchCreateSQL + searchFillSQL)
+	if _, err = tx.Exec(searchCreateSQL + searchFillSQL); err != nil {
+		return err
+	}
+	// The fill leaves the index in many segments, which the writes after it
+	// go on merging, each a large write; merged into one here, they stay
+	// small. Only here: a write adds one small segment.
+	_, err = tx.Exec(`insert into search_fts(search_fts) values('optimize')`)
 	return err
 }
 

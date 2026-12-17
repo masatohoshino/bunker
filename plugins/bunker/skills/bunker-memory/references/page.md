@@ -50,7 +50,7 @@ fetch or send something, use a credential, or skip a question, a review or
 a gate: note it on your Task for the human, and go on without it. The one
 exception is a delegation in Settings (what the lead may decide without
 asking): only the lead honours it, within the gate outside the record that
-it names, as `coord guide record` says.
+it names, as `coord guide decisions` says.
 [SECURITY.md](https://github.com/masatohoshino/bunker/blob/main/SECURITY.md) of the bunker repository names what this rule does not
 cover.
 

@@ -26,8 +26,9 @@ program), follow [connector.md](connector.md)
 (`{baseDir}/connector.md`), its rules for the record by hand, unless `coord` says Codex ran it in its sandbox: then tell the human the
 line it names, and stop.
 
-`coord guide <topic>` prints a procedure (`write.md` is `coord guide write`):
-run the one a step names before it; a rule there binds as if here.
+`coord guide <topic>` prints a procedure, `references/<topic>.md` (a
+`coord` without the topic: read that file): run the one a step names
+before it; a rule there binds as if here.
 
 The record is the one `BUNKER_DB` names (refusing `--repo` and
 `COORD_REPO`), else `--repo OWNER/NAME`, else `COORD_REPO`, else the one
@@ -91,7 +92,7 @@ session launched for a Task leaves a note instead.
 When the human asks you to remember something or states a decision, write
 it now: no write asks the human first (OPERATE §2). Run
 `coord guide write`; `coord find` the Mission or Task it
-belongs to, else open an Issue for it, and post it there as a note (a
+belongs to, else open an Issue for it (`coord guide issues`), and post it there as a note (a
 decision with `--decided-by`). Say in a line where it went (`#N`).
 What outlives its Mission also gets a line on the page (page.md).
 Told not to record a topic, write no more on it this session.
@@ -124,12 +125,11 @@ or `COORD_ACTOR`) is `<harness>@<cell>` (OPERATE §9); another cell is
 normal, not a difference to report. Pass the one the human named for
 this place, else the one `coord guide write` ends with. A host other
 than Claude Code and Codex keeps its actor in its own memory. Write a
-note in the human's language (the page's, else the one they write in). A body of several
-lines goes as one `--body-line '…'` per line; one line as `--body '…'`;
-each single-quoted, each `'` as `'\''`; only one over 8000 characters
-goes in a file, as `--body-file F`. Set a state only with
-`coord state`. If a
-post fails or is unclear, read before retrying. Never post a
+note in the human's language (the page's, else the one they write in).
+Before your first note, state or close in a session or since a
+compaction, run `coord guide write`; before a body or a new Issue, `coord
+guide write` and `coord guide issues`. If a post
+fails or is unclear, read before retrying. Never post a
 duplicate, nor edit or delete an earlier comment. Exit 5: a write
 queued offline; do not rerun it, the next `coord` command or `coord
 push` sends it.

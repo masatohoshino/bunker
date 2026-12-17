@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,6 +37,8 @@ func ghCall(stdin []byte, errw io.Writer, args ...string) ([]byte, bool) {
 		return localGH(stdin, errw, args)
 	}
 	beforeGH(args, stdin)
+	ghSlots <- struct{}{}
+	defer func() { <-ghSlots }()
 	cmd := exec.Command("gh", args...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -53,6 +56,43 @@ func ghCall(stdin []byte, errw io.Writer, args ...string) ([]byte, bool) {
 		errw.Write(e.Bytes())
 	}
 	return out.Bytes(), err == nil
+}
+
+// ghWidth is the most gh processes one coord runs at once, each one request
+// to GitHub: the sync's wave (syncWidth) with the repository check and the
+// listings read beside it, and the commits a digest reads. A call past it
+// waits for a slot. GitHub allows 100 concurrent requests for a token, and
+// two or three coords may run at once.
+const ghWidth = 32
+
+var ghSlots = make(chan struct{}, ghWidth)
+
+// ghAnswer is the answer of one gh api call: its output, gh's error text,
+// and whether it exited 0.
+type ghAnswer struct {
+	out, e []byte
+	ok     bool
+}
+
+// ghEach runs gh api GET on each path, ghWidth at most at once, and gives
+// each answer in the order of paths; nothing goes to stderr. A local record
+// answers them one at a time.
+func ghEach(paths []string) []ghAnswer {
+	got := make([]ghAnswer, len(paths))
+	var wg sync.WaitGroup
+	for i, p := range paths {
+		if local != nil {
+			got[i].out, got[i].e, got[i].ok = ghErr(nil, p)
+			continue
+		}
+		wg.Add(1)
+		go func(i int, p string) {
+			defer wg.Done()
+			got[i].out, got[i].e, got[i].ok = ghErr(nil, p)
+		}(i, p)
+	}
+	wg.Wait()
+	return got
 }
 
 // underCodex says whether Codex runs this process: it sets CODEX_THREAD_ID
@@ -405,19 +445,24 @@ func peekLogin(p, key string) string {
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}
-	// A file: URI, so SQLite takes mode=ro; the path is escaped in it.
-	path := filepath.ToSlash(p)
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path // C:/... on Windows
-	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(1000)"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", fileURI(p, "mode=ro&_pragma=busy_timeout(1000)"))
 	if err != nil {
 		return ""
 	}
 	defer db.Close()
 	s := &store{db: db}
 	return s.loginFor(key)
+}
+
+// fileURI is the file: URI of the database at p with query, so SQLite
+// takes its mode; the path is escaped in it.
+func fileURI(p, query string) string {
+	path := filepath.ToSlash(p)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path // C:/... on Windows
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: query}
+	return u.String()
 }
 
 // Where repo came from: --repo, COORD_REPO or the default; messages name it.

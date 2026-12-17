@@ -129,6 +129,10 @@ func loadEvents(q querier, remote, item string) ([]*ev, error) {
 	return out, rows.Err()
 }
 
+// noteIDSQL is, in a query of a note's event e and its ref r, the comment
+// id apply gives the note: its event's id, else its ref; NULL for none.
+const noteIDSQL = `coalesce(nullif(cast(json_extract(e.data, '$.id') as integer), 0), cast(r.ref as integer))`
+
 // fold applies events in order.
 func fold(key string, evs []*ev) *fItem {
 	it := &fItem{key: key, open: true, byEvent: map[string]*fNote{}, labels: []string{}}
@@ -373,6 +377,37 @@ func lastDate(s string) string {
 	return ds[len(ds)-1]
 }
 
+// foldChangedSQL keeps, for this connection, which events changed since
+// their item was last folded: fold_changed lists an item and an event of it
+// that was added or changed, or whose ref was (a ref gives a queued note its
+// comment id), or the item and "" when an event left it (deleted, or moved
+// to another item). Every coord folds an item in the transaction that
+// changes what a fold reads of its events (queueOffline marks an event
+// sent, which no fold reads), so the item's note rows were current before
+// the changes listed; a fold rewrites the rows of the events listed and
+// keeps the others (foldCache.write). A change made to the file outside
+// coord stays in the rows until the item is folded whole or the record is
+// rebuilt. An outbox entry is not listed: it changes
+// the item row, which every fold rewrites, and no note row. The table and
+// its triggers are TEMP: they live in this connection only (the store keeps
+// one), are no part of the file, and change no version; a change another
+// process makes is folded by that process. A connection without them lists
+// nothing, and every fold is a whole one.
+const foldChangedSQL = `
+create temp table if not exists fold_changed(item text not null, event text not null, primary key(item, event));
+create temp trigger if not exists fold_changed_event_i after insert on main.event begin
+  insert or ignore into fold_changed values(new.item, new.id); end;
+create temp trigger if not exists fold_changed_event_u after update on main.event begin
+  insert or ignore into fold_changed values(old.item, case when old.item = new.item and old.id = new.id then old.id else '' end);
+  insert or ignore into fold_changed values(new.item, new.id); end;
+create temp trigger if not exists fold_changed_event_d after delete on main.event begin
+  insert or ignore into fold_changed values(old.item, ''); end;
+create temp trigger if not exists fold_changed_ref_i after insert on main.remote_ref begin
+  insert or ignore into fold_changed select item, id from main.event where id = new.event; end;
+create temp trigger if not exists fold_changed_ref_d after delete on main.remote_ref begin
+  insert or ignore into fold_changed select item, id from main.event where id = old.event; end;
+`
+
 // foldCache writes derived rows inside one transaction.
 type foldCache struct {
 	q      querier
@@ -381,22 +416,83 @@ type foldCache struct {
 
 func newFoldCache(q querier, remote string) *foldCache { return &foldCache{q, remote} }
 
-// write refolds one item and replaces its derived rows.
+// changed is the set of key's events whose note rows a fold rewrites, nil
+// for all of them. All are rewritten when fold_changed lists none (a
+// rebuild, a connection without the table), when an event left the item,
+// when a listed event changes more than its own note row and the item row
+// (a note.edit changes another note's; an item.open can make the item a
+// pull request, which has no note rows), and when the item has no row yet
+// (its notes were not written while it was not an item).
+func (fc *foldCache) changed(key string, evs []*ev) map[string]bool {
+	rows, err := fc.q.Query(`select event from fold_changed where item = ?`, key)
+	if err != nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for rows.Next() {
+		var e string
+		if rows.Scan(&e) != nil || e == "" {
+			rows.Close()
+			return nil
+		}
+		set[e] = true
+	}
+	rows.Close()
+	if rows.Err() != nil || len(set) == 0 {
+		return nil
+	}
+	for _, e := range evs {
+		if set[e.id] && !foldsAlone[e.kind] {
+			return nil
+		}
+	}
+	var n int
+	if fc.q.QueryRow(`select count(*) from item where id = ?`, key).Scan(&n) != nil || n == 0 {
+		return nil
+	}
+	return set
+}
+
+// foldsAlone are the kinds of event that change no derived row but their own
+// note row and the item's.
+var foldsAlone = map[string]bool{"note.add": true, "state.set": true,
+	"item.edit": true, "item.close": true, "item.reopen": true, "body.revise": true}
+
+// write refolds one item and replaces its derived rows: the item row and its
+// links always, its note rows only where changed says (none of the others
+// can differ: a note row derives from its own event and ref, and from the
+// note.edit events that changed sends to a whole fold).
 func (fc *foldCache) write(key string) error {
 	evs, err := loadEvents(fc.q, fc.remote, key)
 	if err != nil {
 		return err
 	}
 	q := fc.q
-	for _, t := range []string{`delete from note where item = ?`, `delete from link where src = ?`, `delete from item where id = ?`} {
+	it := fold(key, evs)
+	// An item that is no longer one loses all its rows.
+	var only map[string]bool
+	if len(evs) > 0 && (it.seen || it.number > 0 || it.pending) {
+		only = fc.changed(key, evs)
+	}
+	dels := []string{`delete from note where item = ?`, `delete from link where src = ?`, `delete from item where id = ?`}
+	if only != nil {
+		dels = dels[1:]
+		for e := range only {
+			if _, err := q.Exec(`delete from note where event = ?`, e); err != nil {
+				return err
+			}
+		}
+	}
+	for _, t := range dels {
 		if _, err := q.Exec(t, key); err != nil {
 			return err
 		}
 	}
+	// A connection without the table has nothing to clear.
+	q.Exec(`delete from temp.fold_changed where item = ?`, key)
 	if len(evs) == 0 {
 		return nil
 	}
-	it := fold(key, evs)
 	if !it.seen && it.number == 0 && !it.pending {
 		return nil
 	}
@@ -432,7 +528,14 @@ func (fc *foldCache) write(key string) error {
 		}
 	}
 	var parent, closedAt, closeReason, st interface{}
-	if it.parent > 0 {
+	// An item that names its own number is its own parent: its row is not
+	// written yet, so keyOf would give "#N", which only fixKeys resolves,
+	// and a queued write (register) and a refused one (drop) fold without
+	// it.
+	switch {
+	case it.parent > 0 && it.parent == it.number:
+		parent = key
+	case it.parent > 0:
 		parent = fc.keyOf(it.parent)
 	}
 	if !it.open {
@@ -468,9 +571,13 @@ func (fc *foldCache) write(key string) error {
 	if parent != nil {
 		links[parent.(string)+"\x00parent"] = true
 	}
+	// Each number is looked up once: no item row changes while the notes
+	// are read, and a long thread names the same few items again and again.
+	mentioned := map[int64]bool{}
 	mention := func(text string) {
 		for _, m := range issueRefRx.FindAllStringSubmatch(text, -1) {
-			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n != it.number {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n != it.number && !mentioned[n] {
+				mentioned[n] = true
 				links[fc.keyOf(n)+"\x00mention"] = true
 			}
 		}
@@ -481,6 +588,9 @@ func (fc *foldCache) write(key string) error {
 			continue
 		}
 		mention(n.text)
+		if only != nil && !only[n.event] {
+			continue
+		}
 		var c *Comment
 		if n.id > 0 {
 			c, _ = parse(n.commentJSON("", 0))
@@ -506,8 +616,8 @@ func (fc *foldCache) write(key string) error {
 		}
 		hj, _ := json.Marshal(headersOf(n.text))
 		if _, err := q.Exec(`insert or replace into note(event, item, at, actor, marker_kind, run, heading, headers,
-			login, app, text, edited_at, search) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			n.event, key, n.at, actor, mk, run, head, string(hj), n.login, n.app, n.text, edited,
+			login, app, text, edited_at, search) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+noteTextValue+`, ?, ?)`,
+			n.event, key, n.at, actor, mk, run, head, string(hj), n.login, n.app, n.text, n.event, edited,
 			normSearch(n.text)); err != nil {
 			return err
 		}
@@ -538,15 +648,23 @@ func (fc *foldCache) keyOf(n int64) string {
 	return "#" + strconv.FormatInt(n, 10)
 }
 
-// fixKeys resolves "#N" parents and links whose item has since arrived.
+// fixKeys resolves "#N" parents and links whose item has since arrived. The
+// item is looked up by its number through item_number; the text comparison
+// stays, so "#012" or "#12a" resolves to nothing, as "#" || 12 is "#12".
 func fixKeys(q querier) error {
-	if _, err := q.Exec(`update item set parent = (select p.id from item p where '#' || p.number = item.parent)
-		where parent like '#%' and exists(select 1 from item p where '#' || p.number = item.parent)`); err != nil {
+	if _, err := q.Exec(`update item set parent = (select p.id from item p where ` + hashNumberIs("item.parent") + `)
+		where parent like '#%' and exists(select 1 from item p where ` + hashNumberIs("item.parent") + `)`); err != nil {
 		return err
 	}
-	_, err := q.Exec(`update or ignore link set dst = (select p.id from item p where '#' || p.number = link.dst)
-		where dst like '#%' and exists(select 1 from item p where '#' || p.number = link.dst)`)
+	_, err := q.Exec(`update or ignore link set dst = (select p.id from item p where ` + hashNumberIs("link.dst") + `)
+		where dst like '#%' and exists(select 1 from item p where ` + hashNumberIs("link.dst") + `)`)
 	return err
+}
+
+// hashNumberIs is the condition that item p is the one the "#N" in column
+// c names.
+func hashNumberIs(c string) string {
+	return `p.number = cast(substr(` + c + `, 2) as integer) and '#' || p.number = ` + c
 }
 
 // itemKeyOfNumber is the key of the item with Issue number n, "" for none.
@@ -595,9 +713,11 @@ func eventByRef(q querier, remote string, id int64) string {
 	if n > 0 {
 		return e
 	}
-	// A local record's notes carry their ids in their data (local.go).
+	// A local record's notes carry their ids in their data (local.go),
+	// found through event_comment_id.
 	if remote == localRemote {
-		if q.QueryRow(`select id from event where kind in ('note.add', 'state.set') and json_extract(data, '$.id') = ?`, id).Scan(&e) == nil {
+		if q.QueryRow(`select id from event where kind in ('note.add', 'state.set')
+			and cast(json_extract(data, '$.id') as integer) = ? and json_extract(data, '$.id') = ?`, id, id).Scan(&e) == nil {
 			return e
 		}
 	}

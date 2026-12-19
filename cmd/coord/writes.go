@@ -1085,6 +1085,40 @@ func cmdBodySet() {
 	setBody(issue, bodyFile, takeFiles(b), current)
 }
 
+// cmdTitleSet replaces an Issue's title as setBody replaces its body: one
+// PATCH of the title field, read back, and nothing when the title already
+// reads as written. The title keeps issue-new's rules (not empty, one line,
+// no mention). A title another open Issue has goes through, as a rename on
+// GitHub does: issue-new then finds two and exits 3.
+func cmdTitleSet() {
+	issue := arg(0)
+	needIssue(issue)
+	t := sedTrim(title)
+	if t == "" {
+		die("title-set needs --title, and it is empty")
+	}
+	oneLine("--title", t)
+	noMention("--title", hereString(t))
+	current := issueJSON(issue)
+	if _, pr := current["pull_request"]; pr {
+		die("#" + issue + " is a pull request, not an Issue")
+	}
+	was := jStr(current["title"])
+	if was == t {
+		fmt.Printf("title of #%s already reads as written; not edited\n", issue)
+		return
+	}
+	if _, ok := ghSend("PATCH", "repos/"+repo+"/issues/"+issue, []byte(pretty(obj{{"title", t}}))); !ok {
+		errf("coord: the edit of #%s reported failure; read its title before editing again\n", issue)
+		exit(1)
+	}
+	if now := jStr(issueJSON(issue)["title"]); now != t {
+		errf("coord: the title of #%s does not read back as written (it reads %q)\n", issue, now)
+		exit(1)
+	}
+	fmt.Printf("set title of #%s: %s (was: %s)\n", issue, t, was)
+}
+
 // bodyHash is what show '#N' prints and body-set --if-hash takes: the
 // sha256 of a body as sameText compares it, so a body read from the cache
 // and the same body read from GitHub give one hash.

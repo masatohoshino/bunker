@@ -28,9 +28,9 @@ how to work under them.
   on every write (`coord` makes the id from the session id the host gives
   and the actor; the launch gives its workers the id `coord claim`
   printed). While a Task is claimed, `coord` refuses every other session's
-  `state`, `section-set`, `result-set`, `body-set`, `close`, `done` and
-  `Session` note on it; an append (a note, a Run request or result, a
-  stored file, a new Task) always goes through. `coord close` or
+  `state`, `section-set`, `result-set`, `body-set`, `title-set`, `close`,
+  `done` and `Session` note on it; an append (a note, a Run request or
+  result, a stored file, a new Task) always goes through. `coord close` or
   `coord done` ends the claim, and so do `needs-decision` and `waiting`
   set under the holder's id; `needs-action` and `clear` keep it, and
   nothing ends it by time. A session that reads in `coord show` that a
@@ -259,8 +259,8 @@ how to work under them.
   from there. It writes and reads §9 comments:
   `status` and `digest` summarize Runs, `request` and `result`
   post with the marker and read the comment back, and the §1 notes, states
-  and body edits go through `note`, `state`, `body-set`, `section-set`,
-  `result-set` and `close`. Runs live only on Issues:
+  and body and title edits go through `note`, `state`, `body-set`,
+  `section-set`, `result-set`, `title-set` and `close`. Runs live only on Issues:
   `digest` skips pull requests and their comments, which the GitHub Issues API
   also returns. `digest` reads every comment, so its list of awaiting requests
   is complete; `--since` narrows only the recent results. `--active-since`

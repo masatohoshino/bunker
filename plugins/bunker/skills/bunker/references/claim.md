@@ -7,9 +7,9 @@ that names one.
 
 A lead claims a Task before it launches there; while it holds the claim,
 `coord` refuses every other session's `state`, `section-set`,
-`result-set`, `body-set`, `close`, `done` and `Session` note on that
-Task; a note, a Run, a stored file and a new Task always go through, and
-a Mission is never claimed.
+`result-set`, `body-set`, `title-set`, `close`, `done` and `Session`
+note on that Task; a note, a Run, a stored file and a new Task always go
+through, and a Mission is never claimed.
 
 - You are the session, not a name: pass `--lead self`, and `coord` reads
   the session id your host gives the commands you run (in OpenClaw, which

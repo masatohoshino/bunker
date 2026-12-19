@@ -7,7 +7,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 coord="$here/../plugins/bunker/skills/bunker-memory/scripts/coord"
 export PATH="$here/stub:$PATH"
-unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
+unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_PATCH_DROP STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
 work=$(mktemp -d)
 # The --shared-group tests need a folder every account can search through; a
 # temporary directory may sit in one only its owner can (macOS's does).
@@ -996,6 +996,7 @@ refused "$m" section-set 104 --section Notes --body-file "$m"
 refused "$m" result-set 102 --body-file "$m"
 refused --section section-set 104 --section 'Ask @codex' --body-file "$plain"
 refused --title issue-new --title 'Ask @codex' --body-file "$plain"
+refused --title title-set 104 --title 'Ask @codex'
 refused "$m" issue-new --title T --body-file "$m"
 # shellcheck disable=SC2016 # the backticks are Markdown, not a substitution
 for form in '@codex, look.' 'Done (@codex).' '> @codex said so' 'これは@codex に' \
@@ -1081,6 +1082,69 @@ before=$(patches)
 run body-set 109 --body-file "$f" --repo example/coord-demo
 rc_is 2; has 'cannot read Issue #109'
 if [ "$(patches)" = "$before" ]; then ok; else bad "an unread body was edited"; fi
+
+# title-set: one edit of the title alone, read back, inline as the fixed
+# launchers run it; the same title again is no edit. A title is held to
+# issue-new's rules, and a pull request refused, before any edit.
+fresh title-set
+b0=$(jq -r '.[] | select(.number == 104) | .body' "$STUB_DIR/issues.json")
+COORD_INLINE_ONLY=1 run title-set '#104' --title 'Rename memo.py sync to backup' --repo example/coord-demo
+rc_is 0; has '^set title of #104: Rename memo.py sync to backup \(was: Empty Work Item\)$'
+if [ "$(jq -r '.[] | select(.number == 104) | "\(.title)|\(.state)|\(.body)"' "$STUB_DIR/issues.json")" = "Rename memo.py sync to backup|open|$b0" ]; then ok; else bad "the title is not stored, or more than the title changed"; fi
+run items --repo example/coord-demo
+has '^#104  -  Rename memo.py sync to backup$'
+run title-set 104 --title ' Rename memo.py sync to backup ' --repo example/coord-demo
+rc_is 0; has '^title of #104 already reads as written; not edited$'
+if [ "$(patches)" = 1 ]; then ok; else bad "an unchanged title was edited again"; fi
+while IFS='|' read -r want t err; do
+  name="title-set refused '$t'"
+  run title-set 104 --title "$(printf '%b' "$t")" --repo example/coord-demo
+  rc_is "$want"; has "$err"
+done <<'ROWS'
+2|  |^coord: title-set needs --title, and it is empty$
+2|Two\nlines|^coord: --title must be one line$
+ROWS
+name=title-set
+run title-set 105 --title 'Renamed' --repo example/coord-demo
+rc_is 2; has '^coord: #105 is a pull request, not an Issue$'
+if [ "$(patches)" = 1 ]; then ok; else bad "a refused title-set edited"; fi
+
+fresh title-set-failures
+STUB_PATCH_FAIL=1 run title-set 104 --title 'New title' --repo example/coord-demo
+rc_is 1; has 'reported failure; read its title before editing again'
+# The edit answers as made, but a read finds the old title.
+STUB_PATCH_DROP=1 run title-set 104 --title 'New title' --repo example/coord-demo
+rc_is 1; has '^coord: the title of #104 does not read back as written \(it reads "Empty Work Item"\)$'
+
+# Offline, title-set is queued as the item.edit it makes: reads show the
+# new title pending, and push sends the one edit.
+fresh title-set-offline
+run status 104 --repo example/coord-demo
+STUB_OFFLINE=1 run title-set 104 --title 'Queued title' --repo example/coord-demo
+rc_is 5; has '^coord: queued offline: '
+STUB_OFFLINE=1 run items --repo example/coord-demo
+has '^#104  - \(pending\)  Queued title$'
+run push --repo example/coord-demo
+rc_is 0
+if [ "$(patches)" = 1 ] && [ "$(jq -r '.[] | select(.number == 104) | .title' "$STUB_DIR/issues.json")" = 'Queued title' ]; then ok; else bad "push did not send the queued title once"; fi
+
+# On a record on this machine, the same command; the edit is an event that
+# names who changed the title.
+fresh title-set-local
+export BUNKER_DB="$STUB_DIR/local-t.db"
+run init --local
+run issue-new --title 'Rename memo.py sync to copy' --body 'Rename the command.' --actor codex@lab
+run title-set 1 --title 'Rename memo.py sync to backup' --actor codex@lab
+rc_is 0; has '^set title of #1: Rename memo.py sync to backup \(was: Rename memo.py sync to copy\)$'
+run find backup
+if [ "$(printf '%s\n' "$out" | head -1)" = '#1  -  Rename memo.py sync to backup' ]; then ok; else bad "find does not show the new title"; fi
+run export --jsonl
+if [ "$(printf '%s\n' "$out" | tail -1 | jq -c '[.kind, .actor, .data]')" = '["item.edit","codex@lab",{"title":"Rename memo.py sync to backup"}]' ]; then ok; else bad "the edit is not recorded as an item.edit by its actor"; fi
+n=$(printf '%s\n' "$out" | wc -l)
+run title-set 1 --title 'Rename memo.py sync to backup' --actor codex@lab
+run export --jsonl
+if [ "$(printf '%s\n' "$out" | wc -l)" = "$n" ] && [ ! -e "$STUB_DIR/calls.log" ]; then ok; else bad "the same title again wrote an event, or a local record called gh"; fi
+unset BUNKER_DB
 
 # result-set: only the Result section changes.
 fresh result-set
@@ -1684,6 +1748,7 @@ state|state 104 needs-action --key Sign-in
 body-set|body-set 104 --body-file $f
 section-set|section-set 104 --section Notes --body-file $f
 result-set|result-set 104 --body-file $f
+title-set|title-set 104 --title Renamed
 close|close 104
 ROWS
 if [ "$(writes)" = 0 ]; then ok; else bad "a write reached a public repository"; fi
@@ -4704,6 +4769,8 @@ run note 102 --body-file "$f" --lead "$B" --repo example/coord-demo
 rc_is 2; has "^coord: #102 is claimed by $A since .* \(not by your --lead $B\); last change .*; nothing written\.$"
 run state 102 needs-action --key 'Sign in' --repo example/coord-demo
 rc_is 2; has "^coord: #102 is claimed by $A since [^(]*; last change .*; nothing written\.$"
+run title-set 102 --title 'Renamed' --lead "$B" --repo example/coord-demo
+rc_is 2; has "^coord: #102 is claimed by $A since .* \(not by your --lead $B\); last change .*; nothing written\.$"
 if [ "$(writes)" = "$w" ]; then ok; else bad "a refused write reached GitHub"; fi
 run state 101 needs-action --key 'Sign in' --lead "$B" --repo example/coord-demo
 rc_is 0; has '^state of #101: '
@@ -5025,6 +5092,8 @@ rc_is 0; has "^claimed #2 as $A$"
 run claim 2 --lead "$B"
 rc_is 2; has "^coord: #2 is claimed by $A since "
 run note 2 --body-file "$f" --lead "$B"
+rc_is 2; has "^coord: #2 is claimed by $A since .*; nothing written\.$"
+run title-set 2 --title 'Renamed' --lead "$B"
 rc_is 2; has "^coord: #2 is claimed by $A since .*; nothing written\.$"
 run note 3 --body-file "$f" --lead "$B"
 rc_is 0

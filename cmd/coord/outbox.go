@@ -31,7 +31,7 @@ import (
 var writeKinds = map[string]string{
 	"note": "note.add", "request": "note.add", "result": "note.add", "store": "note.add",
 	"state": "state.set", "body-set": "body.revise", "section-set": "body.revise", "result-set": "body.revise",
-	"close": "item.close", "issue-new": "item.open",
+	"close": "item.close", "issue-new": "item.open", "title-set": "item.edit",
 }
 
 // The write in progress, when there is a cache to record it.
@@ -325,6 +325,8 @@ func register() {
 		} else {
 			d["section"], d["section_text"] = section, body
 		}
+	case "item.edit":
+		d["title"] = sedTrim(title)
 	case "item.close":
 		r := reason
 		if r == "" {

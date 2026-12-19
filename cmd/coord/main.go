@@ -77,6 +77,7 @@ const usageText = `usage: coord <command> [--repo OWNER/NAME] ...
                                   read it back; a ticked box may not come back unticked
   result-set <issue> --body-file F
                                   section-set --section Result
+  title-set <issue> --title T     replace the Issue title, then read it back
   state   <issue> needs-decision|needs-action|waiting|clear --key HEADING
                   [--body-file F] [--actor A]
                                   post a note keyed on HEADING and set the Issue's
@@ -357,9 +358,9 @@ offline keeps the files' bytes with it. A path that holds a space or a
 parenthesis is linked as [description](<PATH>). A path with < or > or a line
 break, a named file the text does not link, and a link to it with no
 description exit 2.
-state, section-set, result-set, body-set, close, or a note headed Session, on a
-Task a lead has claimed, exits 2 before anything is written unless --lead names
-that lead or an id its claim adopted; any other note, request, result, store
+state, section-set, result-set, body-set, title-set, close, or a note headed
+Session, on a Task a lead has claimed, exits 2 before anything is written
+unless --lead names that lead or an id its claim adopted; any other note, request, result, store
 and issue-new are appends and go through, and a Mission is never claimed. A
 closed Task counts as free. close releases the claim, and so do state
 needs-decision and waiting written under the claim's lead.
@@ -383,7 +384,8 @@ word in plain text, outside a code span, a fenced block or a URL GitHub links by
 itself, http, https or www. then a dotted host) exits 2
 before anything is written: a mention can start a GitHub App.
 body-set, section-set and result-set refuse an empty body file, never close the Issue, and
-exit 1 when the body does not read back as written. show '#N' prints the body's
+exit 1 when the body does not read back as written; title-set refuses an empty
+title, and exits 1 when the title does not read back as written. show '#N' prints the body's
 hash as the line --if-hash H; body-set --if-hash H exits 3, writing nothing,
 when the body is no longer the one H was printed for, and body-set on a Mission
 without --if-hash exits 2.
@@ -458,20 +460,20 @@ var (
 // commands are the commands coord runs; any other is named as unknown,
 // whether or not this machine has a record.
 var commands = strings.Fields(`status next-id show digest request result note body-set section-set result-set
-	state close done store fetch issue-new context-check page-line doctor sync push init export remote turn items find
+	title-set state close done store fetch issue-new context-check page-line doctor sync push init export remote turn items find
 	lead-digest claim release claims desk-move desk-rename desk-take desk-drop desk-free version session-start mcp
 	guide help -h --help`)
 
 // The commands whose first argument is an Issue number.
 var issueCmds = map[string]bool{"status": true, "next-id": true, "request": true, "result": true, "note": true,
-	"body-set": true, "section-set": true, "result-set": true, "state": true, "close": true, "done": true, "store": true,
-	"claim": true, "release": true}
+	"body-set": true, "section-set": true, "result-set": true, "title-set": true, "state": true, "close": true, "done": true,
+	"store": true, "claim": true, "release": true}
 
 // The commands a lead runs that take --desk and --except: its writes, and its
 // digest. The desk commands take them and ignore them: the desks named say
 // which.
 var deskCmds = map[string]bool{"request": true, "result": true, "note": true, "body-set": true, "section-set": true,
-	"result-set": true, "state": true, "close": true, "done": true, "store": true, "issue-new": true, "claim": true, "release": true,
+	"result-set": true, "title-set": true, "state": true, "close": true, "done": true, "store": true, "issue-new": true, "claim": true, "release": true,
 	"lead-digest": true, "desk-move": true, "desk-rename": true, "desk-take": true, "desk-drop": true, "desk-free": true}
 
 // bodyFromText puts --body's text in a scratch file, read from then on as
@@ -866,7 +868,7 @@ func main() {
 		resolveRepo()
 		useCache(false)
 	case "remote":
-	case "request", "result", "note", "body-set", "section-set", "result-set", "state", "close", "store":
+	case "request", "result", "note", "body-set", "section-set", "result-set", "title-set", "state", "close", "store":
 		resolveRepo()
 		openWrite()
 		inCheck = true
@@ -928,6 +930,8 @@ func main() {
 	case "result-set":
 		section = "Result"
 		cmdSectionSet()
+	case "title-set":
+		cmdTitleSet()
 	case "state":
 		cmdState()
 	case "close":
@@ -993,7 +997,7 @@ func main() {
 func localMain() {
 	localSetup()
 	switch cmdName {
-	case "issue-new", "body-set", "section-set", "result-set", "close", "done", "desk-move", "desk-rename":
+	case "issue-new", "body-set", "section-set", "result-set", "title-set", "close", "done", "desk-move", "desk-rename":
 		// These need no actor, but a local event keeps the one given.
 		if a := localActor(); a != "unknown" && !actorRx.MatchString(a) {
 			needActor()
@@ -1003,7 +1007,7 @@ func localMain() {
 		local.readContextDir()
 	}
 	switch cmdName {
-	case "request", "result", "note", "body-set", "section-set", "result-set", "state", "close", "store", "issue-new":
+	case "request", "result", "note", "body-set", "section-set", "result-set", "title-set", "state", "close", "store", "issue-new":
 		armGate()
 	}
 	switch cmdName {
@@ -1028,6 +1032,8 @@ func localMain() {
 	case "result-set":
 		section = "Result"
 		cmdSectionSet()
+	case "title-set":
+		cmdTitleSet()
 	case "state":
 		cmdState()
 	case "close":

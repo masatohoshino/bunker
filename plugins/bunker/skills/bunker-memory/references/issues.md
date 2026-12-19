@@ -18,6 +18,9 @@ body has ticked (exit 3) and stops on a heading that only resembles the
 section (exit 2). `coord result-set` is the same for `## Result`. None of
 them closes the Issue; close it separately, after the edit succeeded.
 
+When a decision makes a title stale, change it: `coord title-set <issue>
+--title '<title>'` replaces only the title and reads it back.
+
 A Task's note, Result and close go in one write: `coord done <task>
 --body '<Result>' [--key "<heading>" --note '<text>' [--decided-by
 "…"]] [--reason not-planned]`. It checks that the number is a Task, the

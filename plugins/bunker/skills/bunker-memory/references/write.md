@@ -51,9 +51,9 @@ may close by `coord done` (`coord guide issues`).
 This is for a session that does not hold the claim; a lead follows
 `coord guide claim` instead. A lead claims a Task before it launches a worker there; then `coord`
 refuses every other session's `state`, `section-set`, `result-set`,
-`body-set`, `close`, `done` and `Session` note on it (exit 2, nothing
-written). A note, a Run request or result, a stored file and a new Task
-always go through, and a Mission is never claimed. The claim ends at
+`body-set`, `title-set`, `close`, `done` and `Session` note on it (exit
+2, nothing written). A note, a Run, a stored file and a new Task always
+go through, and a Mission is never claimed. The claim ends at
 `coord close` or `done`, and at `needs-decision` or `waiting` set under the holder's `--lead`. The
 refusal names the lead, since when, and the last change: tell the human
 those three and ask whether to go on. On their yes, run `coord claim

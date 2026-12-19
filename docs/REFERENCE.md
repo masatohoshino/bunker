@@ -508,6 +508,8 @@ Task. A queued body-set meets the same compare
 when it is sent, and is dropped with its message. `section-set` and
 `result-set` take no hash: each reads the body and writes it within one
 command, and `section-set` already refuses to undo a ticked box. `coord
+title-set <issue> --title T` replaces the title alone and reads it back;
+the same title again is no change. `coord
 close` on an open Mission refuses while a Task under it is open, naming
 the open Tasks (exit 2, nothing written).
 
@@ -777,7 +779,7 @@ too), a Run request or result, a stored file and a new Task never read a
 claim, from any session; a lead's `note --decided-by` and a lead's new
 Task (`issue-new --parent`) still read the scope ([Desks](#desks)). The gate is on the writes that change what
 another session acts on: `state`, `section-set`, `result-set`,
-`body-set`, `close`, `done`, and a note whose heading starts with `Session`. Each
+`body-set`, `title-set`, `close`, `done`, and a note whose heading starts with `Session`. Each
 reads that Issue's own claim, once. It writes when there is none, when it
 is its own `--lead`'s, or, for a worker, one that adopted its `--lead`.
 Before it refuses, it reads the Issue, and writes when it is closed. A
@@ -1062,8 +1064,8 @@ cannot ask it for you.
   (a read first sends writes queued offline, as they were allowed when
   queued, a `--body-file` one included), `coord guide`, `sync`, `push`,
   and writes whose text is in the command: `note`, `state`, `request`,
-  `result`, `issue-new`, `body-set`, `section-set`, `result-set`, `close`,
-  `done`, `claim`, `release`, the desk commands, `page-line` without `--key`
+  `result`, `issue-new`, `body-set`, `section-set`, `result-set`,
+  `title-set`, `close`, `done`, `claim`, `release`, the desk commands, `page-line` without `--key`
   (it adds a Preferences line to the page of a record on this machine),
   with `--body` or `--body-line`,
   and `--repo`, which can name another private repository your `gh` login

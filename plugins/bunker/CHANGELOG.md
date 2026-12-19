@@ -14,6 +14,14 @@
   `N`. Another number, `/issues/Ndraft` and another repository's Issue
   do not count. The `[#N](` link counts as before, whatever it points
   to. A number written with leading zeros finds the same item.
+- `coord title-set <issue> --title T` replaces an Issue's title, so a
+  title a later decision made stale can follow it, on GitHub and on a
+  record on this machine alike. It changes the title alone and reads it
+  back (exit 1 when it does not read back), writes nothing when the title
+  already reads so, and refuses an empty title, a mention and a pull
+  request. A Task a lead claimed refuses it from other sessions, and
+  GitHub out of reach queues it, as `body-set`; the record keeps the
+  change as an `item.edit` event with its actor.
 
 ## 0.42.0
 

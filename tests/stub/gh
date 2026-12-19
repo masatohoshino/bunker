@@ -13,7 +13,8 @@
 #   STUB_COMMENTS_LAG=1    the repository's comment listing omits a posted comment until
 #                          it has been read once after the post (read-after-write lag)
 #   STUB_PATCH_FAIL=1      an Issue edit fails without changing the body
-#   STUB_PATCH_MANGLE=1    an Issue edit succeeds but stores a different body
+#   STUB_PATCH_MANGLE=1    an Issue edit succeeds but stores the body "mangled" instead
+#   STUB_PATCH_DROP=1      an Issue edit answers with the edit made but stores nothing
 #   STUB_LABEL_FAIL=1      adding or removing an Issue label fails without a change
 #   STUB_LABEL_IGNORE=1    adding or removing an Issue label succeeds but changes nothing
 #   STUB_PUBLIC=1          the repository reads back as public (private: false)
@@ -665,6 +666,10 @@ case "$method $rest" in
     body=$(cat)
     [ -z "${STUB_PATCH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     [ -z "${STUB_PATCH_MANGLE:-}" ] || body='{"body": "mangled"}'
+    if [ -n "${STUB_PATCH_DROP:-}" ]; then
+      jq --argjson n "$n" --argjson b "$body" '.[] | select(.number == $n) | . + $b' "$d/issues.json"
+      exit 0
+    fi
     jq --argjson n "$n" --argjson b "$body" 'map(if .number == $n then . + $b else . end)' \
       "$d/issues.json" >"$d/issues.new"
     mv "$d/issues.new" "$d/issues.json"

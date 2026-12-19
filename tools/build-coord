@@ -6,6 +6,10 @@
 #                                the same sums into the plugin as
 #                                skills/bunker-memory/scripts/coord.sha256,
 #                                which the launcher checks a download against
+#   tools/build-coord --dist DIR the same binaries, sums and files into the
+#                                new folder DIR, leaving the plugin alone: a
+#                                rebuild to compare with coord.sha256
+#                                (tools/release verify)
 #   tools/build-coord --install  builds the binary for this machine where the
 #                                launcher looks for it (BUNKER_DIR, else the
 #                                bunker data directory), for tests and local use
@@ -21,13 +25,20 @@ go=${GO:-go}
 version=$(sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "$root/plugins/bunker/skills/bunker-memory/scripts/coord")
 [ -n "$version" ] || { echo "build-coord: no VERSION line in the launcher" >&2; exit 1; }
 
+# Every setting that changes the bytes is named here, not taken from the
+# environment or from what go env -w saved (GOENV=off: Go reads an empty
+# variable as unset and falls back to that file): GOFLAGS and GOEXPERIMENT
+# add nothing, the micro-architecture levels are Go's defaults, and
+# GOTOOLCHAIN=local runs the Go named, which is the one whose version the
+# sums name.
+gocmd() { GOENV=off GOTOOLCHAIN=local GOFLAGS='' GOEXPERIMENT='' "$go" "$@"; }
 build() { # goos goarch output
-  (cd "$root" && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 "$go" build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "$3" ./cmd/coord)
+  (cd "$root" && CGO_ENABLED=0 GOOS=$1 GOARCH=$2 GOAMD64=v1 GOARM64=v8.0 gocmd build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "$3" ./cmd/coord)
 }
 
 case "${1:-}" in
   --install)
-    os=$("$go" env GOOS) arch=$("$go" env GOARCH) exe=''
+    os=$(gocmd env GOOS) arch=$(gocmd env GOARCH) exe=''
     [ "$os" != windows ] || exe=.exe
     if [ -n "${BUNKER_DIR:-}" ]; then
       dir=$BUNKER_DIR
@@ -45,10 +56,16 @@ case "${1:-}" in
     mkdir -p "$dir/bin"
     build "$os" "$arch" "$dir/bin/coord-$version-$os-$arch$exe"
     ;;
-  '')
-    dist=$root/dist
-    rm -rf "$dist"
-    mkdir -p "$dist"
+  '' | --dist)
+    if [ "${1:-}" = --dist ]; then
+      [ $# = 2 ] && [ ! -e "$2" ] || { echo "build-coord: --dist takes a new folder" >&2; exit 2; }
+      mkdir -p "$2"
+      dist=$(cd "$2" && pwd)
+    else
+      dist=$root/dist
+      rm -rf "$dist"
+      mkdir -p "$dist"
+    fi
     for os in linux darwin windows; do
       for arch in amd64 arm64; do
         exe=''
@@ -61,13 +78,17 @@ case "${1:-}" in
       if command -v sha256sum >/dev/null; then sha256sum coord-*; else shasum -a 256 coord-*; fi
     ) >"$dist/SHA256SUMS.tmp"
     mv "$dist/SHA256SUMS.tmp" "$dist/SHA256SUMS"
-    { printf '# coord %s\n# built with %s\n' "$version" "$("$go" env GOVERSION)" && cat "$dist/SHA256SUMS"; } >"$root/plugins/bunker/skills/bunker-memory/scripts/coord.sha256"
     cp "$root/LICENSE" "$dist/LICENSE"
     cp "$root/THIRD_PARTY_NOTICES" "$dist/THIRD_PARTY_NOTICES"
+    if [ "${1:-}" = --dist ]; then
+      printf 'build-coord: coord %s for 6 platforms in %s, built with %s\n' "$version" "$dist" "$(gocmd env GOVERSION)"
+      exit 0
+    fi
+    { printf '# coord %s\n# built with %s\n' "$version" "$(gocmd env GOVERSION)" && cat "$dist/SHA256SUMS"; } >"$root/plugins/bunker/skills/bunker-memory/scripts/coord.sha256"
     printf 'build-coord: coord %s for 6 platforms in %s; attach every file there to the release v%s, and commit plugins/bunker/skills/bunker-memory/scripts/coord.sha256 before tagging it\n' "$version" "$dist" "$version"
     ;;
   *)
-    echo "usage: tools/build-coord [--install]" >&2
+    echo "usage: tools/build-coord [--dist DIR | --install]" >&2
     exit 2
     ;;
 esac

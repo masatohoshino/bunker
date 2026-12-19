@@ -204,7 +204,9 @@ func mdSection(text, head string) string {
 // changesSince is every section of the changelog newer than the version
 // old, or, with old "", newer than the newest earlier coord this computer
 // keeps: what changed since the version that ran here before. With
-// neither, it is the newest section and a line saying so.
+// neither, it is the newest section and a line saying so. The Unreleased
+// section, which a pull request adds to and a release renames, is never
+// one: no installed copy has those changes yet.
 func changesSince(text, old string) string {
 	if old == "" {
 		old = earlierCoord()
@@ -216,6 +218,9 @@ func changesSince(text, old string) string {
 	n := 0
 	for _, sec := range strings.SplitAfter(text, "\n## ")[1:] {
 		v := strings.TrimSpace(strings.SplitN(sec, "\n", 2)[0])
+		if v == "Unreleased" {
+			continue
+		}
 		if old != "" && semverRx.MatchString(v) && !semverLess(old, v) || old == "" && n == 1 {
 			break
 		}

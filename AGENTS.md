@@ -44,13 +44,14 @@ record kept in the layout from before `BUNKER.md`.
 The plugin is the folder `plugins/bunker/`, which the marketplace
 (`.claude-plugin/marketplace.json`, at the root) names as its source: it
 holds only what an installed copy reads or runs, the kinds of file
-`tools/snapshot` lists. Below, the manifests, `mcp.json`, `skills/`,
+`tools/check-tree` lists. Below, the manifests, `mcp.json`, `skills/`,
 `hooks/`, `claude/`, `codex/`, `docs/OPERATE.md`, `CHANGELOG.md`, the
 plugin's `README.md`, `LICENSE` and `assets/icon.*` are in it; the
 source, tests, tools, the other docs and the README's pictures are at the
-root. The pictures' sources and render scripts (`assets/art/`) stay in
-this repository alone: the public repository is one commit that
-`tools/snapshot` builds, without them.
+root. The pictures' sources and render scripts, one package per picture,
+are kept in the maintainer's private repository, not here; this one holds
+the WebP files they make. A package named below (as the `shape` package)
+is one of them, and a change to a picture goes through the maintainer.
 
 - `README.md`: the entrance: what bunker is and how to start.
 - `plugins/bunker/README.md`: the plugin as installed, in English only:
@@ -121,25 +122,35 @@ this repository alone: the public repository is one commit that
 - `tools/build-coord`: builds the release binaries and their `SHA256SUMS`
   into `dist/`, with `LICENSE` and `THIRD_PARTY_NOTICES` beside them, and
   writes the same sums into the plugin as `coord.sha256` beside the
-  launcher, which refuses a download whose release sum differs; or with
+  launcher, which refuses a download whose release sum differs; with
+  `--dist DIR` the same files into DIR alone, to compare; or with
   `--install` the host's binary where the launcher looks for it. The
   build is reproducible (`-trimpath -buildvcs=false`): the same source
   and Go version give the same bytes from any commit, and `coord.sha256`
   names the Go it was built with. go.mod names no toolchain: that would
-  have every older Go download one; the release check and the gate catch
-  a build with another Go instead.
-- `tools/snapshot`: builds the public repository's tree, one commit,
-  from a commit here by its rule, which names every tracked file, or a
-  folder of one kind, as public or private, and checks a tree: no file
-  outside the rule, none in the plugin folder that is not a run-time
-  file, the repository's LICENSE in the plugin, and every file the plugin
-  needs. A release tree, built on the public main, must carry
-  `coord.sha256` of its version, equal to `dist/SHA256SUMS`. A new file
-  is added to its rule in the same commit.
-- `tools/release-gate`: the check before a release: it installs the
-  snapshot from a local git server into scratch Claude Code, Codex and
-  OpenClaw configurations and runs the installed copy; on a release tree,
-  the coord it builds must hash as `coord.sha256` says.
+  have every older Go download one; `.go-version` names the Go a release
+  is built with, which `tools/release` and the release workflow use.
+- `tools/check-tree`: checks a commit's tree (or a folder) by its rule,
+  which names every file, or a folder of one kind: no file outside the
+  rule, none kept out of the repository (the pictures' sources), none in
+  the plugin folder that is not a run-time file, the repository's LICENSE
+  in the plugin, and every file the plugin needs. A new file is added to
+  its rule in the same commit.
+- `tools/release`: the release's steps a tool takes (prepare, verify,
+  pr-check, merged, draft, check-assets, publish, promote), the same on a
+  computer and in `.github/workflows/release.yml`, which a tag runs;
+  `RELEASING.md` (and `RELEASING.ja.md`) owns the branches, the steps,
+  who takes each, how to undo them and the repository's settings.
+  `.github/workflows/pr-text.yml` checks a pull request's text, again on
+  each edit.
+- `tools/public-text-check`: checks text for this repository (a pull
+  request's, an Issue's, release notes) for another repository of its
+  owner, a path in a home folder, a bare or a record's number, and the
+  words of a private-words file kept outside the repository.
+- `tools/release-gate`: a release's step 2 (`RELEASING.md`): it installs
+  a commit's tree from a local git server into scratch Claude Code, Codex
+  and OpenClaw configurations and runs the installed copy; with
+  `--release`, the coord it builds must hash as `coord.sha256` says.
 - `skills/bunker/SKILL.md`: the lead-session skill, named `bunker`
   for the plugin, so a lead starts with `/bunker` (digest, launching
   and resuming workers, recording decisions, handover), optional; the one
@@ -226,7 +237,7 @@ this repository alone: the public repository is one commit that
   `plugin.json`, and its name and icon from
   `extensions["com.openai"].interface` there; Claude Code reads its icon
   from `icon` in `.claude-plugin/plugin.json`, and both point into
-  `assets/` of the plugin, rendered from `assets/art/icon/`. The marketplace entry carries the
+  `assets/` of the plugin, rendered from the `icon` package. The marketplace entry carries the
   manifests' `author`, so all three name one author. The Claude desktop
   app's plugin list names the provider; the plugin's own page there shows
   no developer and a generic icon for Bunker, installed from its Git
@@ -289,6 +300,19 @@ host.
   `muse.md`); the bunker-memory and bunker-maintenance skills give the same
   steps on every host.
 
+## Releases and the public repository
+
+This repository is public, and its `main` is what every installed copy
+takes. `RELEASING.md` owns the branches, what a pull request may change,
+the steps of a release and which of them are an agent's; follow it, and
+take no step it gives the human. On top of it:
+
+- Text for this repository (a pull request's title, body and commits, an
+  Issue, a comment, release notes) passes `tools/public-text-check` before
+  it is posted.
+- A reply on an Issue or a pull request, a comment, and an announcement
+  are posted only after the human approved that text.
+
 ## Commands
 
 - `go vet ./...` and `go test ./...`: the Go program's checks, and the
@@ -306,16 +330,19 @@ host.
   its header.
 - `bash tests/lead-commit-tests.sh`: offline tests of `lead-commit` with real
   `git` on throwaway repositories.
-- `shellcheck plugins/bunker/skills/bunker-memory/scripts/coord tools/build-coord plugins/bunker/skills/bunker/scripts/lead-digest plugins/bunker/skills/bunker/scripts/lead-resume plugins/bunker/hooks/session-start plugins/bunker/skills/bunker/scripts/lead-commit plugins/bunker/skills/bunker/scripts/lead-coord plugins/bunker/claude/setup plugins/bunker/claude/launcher tests/run-tests.sh tests/launcher-tests.sh tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/stub/gh tests/stub/sleep tests/stub/codex plugins/bunker/codex/setup plugins/bunker/codex/launcher tests/windows-smoke.sh tools/snapshot tools/release-gate`
+- `bash tests/release-tests.sh`: offline tests of `tools/release` and
+  `tools/public-text-check` with a stub `go` and `gh`, on a scratch copy
+  of this repository with a bare remote.
+- `shellcheck plugins/bunker/skills/bunker-memory/scripts/coord tools/build-coord plugins/bunker/skills/bunker/scripts/lead-digest plugins/bunker/skills/bunker/scripts/lead-resume plugins/bunker/hooks/session-start plugins/bunker/skills/bunker/scripts/lead-commit plugins/bunker/skills/bunker/scripts/lead-coord plugins/bunker/claude/setup plugins/bunker/claude/launcher tests/run-tests.sh tests/launcher-tests.sh tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/release-tests.sh tests/stub/gh tests/stub/sleep tests/stub/codex plugins/bunker/codex/setup plugins/bunker/codex/launcher tests/windows-smoke.sh tools/check-tree tools/release tools/public-text-check tools/release-gate`
 - `bash tests/windows-smoke.sh <coord.exe>`: on Windows, in Git Bash, a
   smoke test of `claude/setup` and the fixed launchers against a scratch
   configuration folder, with a `coord` built for Windows; no hosted CI
   runs it.
 - `claude plugin validate .` and `claude plugin validate plugins/bunker`:
   validate the marketplace and the plugin's Claude Code manifests.
-- `tools/build-coord`: the release binaries; `tools/snapshot` and
-  `tools/release-gate`: the public tree and its check before a release;
-  the README's Development section has the release steps.
+- `tools/check-tree`: the tree's check; `tools/release-gate`: the
+  installed copy's check (`--release` on a release's commit);
+  `tools/release`: a release, as `RELEASING.md` says.
 
 ## Code rules
 
@@ -337,9 +364,9 @@ host.
   `tests/lead-digest-tests.sh` (`hooks/session-start` too), and `lead-commit` together with
   `tests/lead-commit-tests.sh`. Tests never reach the network; fixtures are
   synthetic.
-- The launcher's `VERSION` is the manifests' version; a version bump
-  changes all five (the four manifests and the launcher), and the release of that version carries the binaries
-  `tools/build-coord` writes.
+- The launcher's `VERSION` is the manifests' version, the same in all
+  five (the four manifests and the launcher); when it changes is
+  `RELEASING.md`'s.
 - Every GitHub read or write names the repository explicitly; the only
   default is `<login>/bunker-memory` (`--repo`, then `COORD_REPO`, then
   that), never one from the checkout. Use the REST API only (`gh api`): a cloud session refuses
@@ -368,7 +395,7 @@ host.
   notes, or historical narrative.
 - `README.md` is the entrance; most visitors decide at a glance. It opens
   with the name and the headline, given by the title banner
-  (`assets/art/banner/`): one picture on a cream plate, which reads on a
+  (the `banner` package): one picture on a cream plate, which reads on a
   light and a dark page, in a plain `<p align="center"><img>` like the
   other pictures, with no `<picture>` and no light and dark pair (its
   README says why); then directly under it, centered, the language line
@@ -376,7 +403,7 @@ host.
   four short left-aligned paragraphs with no forced line breaks: bunker
   gives the agents one shared memory, and the work goes on from it, with
   the demo film directly under that first paragraph, one animated picture per language
-  (`assets/art/demo/README.md`); the plan,
+  (the `demo` package); the plan,
   the work, the result and the decisions go into a shared memory, work
   starts from it and it grows through the work, which is named the
   Memory-Driven Workflow (MDW), the one place the name is explained; the
@@ -384,12 +411,12 @@ host.
   a change of agent or session needs no retelling; the memory is a local
   SQLite file, shared across computers and phones with GitHub Issues. The
   main picture follows the summary and shows without words what bunker
-  changes (`assets/art/before-after/README.md`), then the quick start, in two
+  changes (the `before-after` package), then the quick start, in two
   steps: 1. Install and 2. Use. Install leads to the guides, which hold
   the steps; nothing about installing is said twice. It opens with what
   bunker is packaged as, in two or three lines, then "Choose your
   environment", with the plugin's one-word picture right-aligned
-  (`assets/art/steps/README.md`): one line sending another computer, a
+  (the `steps` package): one line sending another computer, a
   phone and ChatGPT to their chapter, the plugin's hosts as a plain list
   of bare links named by the name the reader knows, and one line saying
   the guide leads back to 2. Use. A remark goes beside a link only for
@@ -420,7 +447,7 @@ host.
   (in Claude Code the hook's line and what is kept, elsewhere what is
   read and when), claiming only what was measured. Then three
   short sections on the memory, each one table, one picture and a few
-  lines, on one running example (`assets/art/shape/README.md`): its shape
+  lines, on one running example (the `shape` package): its shape
   (Mission, Task, Note), who reads and writes it (the lead and the
   worker), and when they run. A lead and a worker are sessions: the
   prose of each section a reader may enter by a link calls them lead
@@ -438,7 +465,7 @@ host.
   wants, using it from another computer or a phone; nothing but the quick
   start, those sections and their pictures sits between the summary and
   it. It opens with where the memory lives, with its picture
-  (`assets/art/where/README.md`), then three parts: GitHub, the step that
+  (the `where` package), then three parts: GitHub, the step that
   moves the memory there, with its one-word picture, its lines to type in
   a code block and what the agent reports; another computer or OS
   account, one line linking its guide; and the apps that use instructions
@@ -506,10 +533,10 @@ host.
   cut from the cat's sheets, sits at the memory, and where a picture
   shows the plugin and the memory together, on the frame that holds both,
   or, as bunker's voice, gives a tip in its tip pose beside a `Tip`
-  bubble (`assets/art/shape/README.md`).
+  bubble (the `shape` package).
 - The README and the guides show WebP: `assets/readme/` and
   `assets/setup/` hold only the WebP files, made from a rendered PNG or
-  GIF by `assets/art/webp.sh` (lossy for the painted pictures, a palette
+  GIF by the packages' `webp.sh` (lossy for the painted pictures, a palette
   for the diagrams, lossless for screenshots, the banner and the demos),
   and one picture is kept once, whatever languages show it.
 - A picture carries no fact that changes with releases, such as a list
@@ -531,12 +558,11 @@ host.
   the picture shows who acts.
 - The skills restate only what an agent needs to act; the plugin's
   README owns how Missions and Tasks are written.
-- Changes visible to an instance go in `CHANGELOG.md` under the next version.
-- Every merged change to a file in `plugins/bunker/` (what an installed
-  copy reads or runs) bumps the version in the manifests and the
-  launcher. Each harness updates
-  a plugin only when its version changes, so an unbumped change never
-  reaches an installed copy.
+- A change visible to an instance gets a line under `## Unreleased` in
+  `CHANGELOG.md`, as `RELEASING.md` (Branches) says; a release renames
+  that section, and `coord guide changes` never prints it. Each harness
+  updates a plugin only when the version on `main` changes, so a change
+  reaches an installed copy at the next release.
 - A change to `skills/bunker-memory/connector.md` raises the number on
   its top `Revision` line by one, which `coord doctor` compares (a number,
   never a date: dates ran ahead of the calendar), keeps the dated line at
@@ -561,8 +587,8 @@ host.
   (「2 つ」), in example code spans too, and around an inline link or code
   span that touches Japanese text.
 - `CONTRIBUTING.md` owns what a pull request from outside the maintainer
-  does differently: it leaves the version, `CHANGELOG.md`, the Japanese
-  copies and the mutation check to the maintainer, who adds them at merge.
+  does differently: it leaves `CHANGELOG.md`, the Japanese copies and the
+  mutation check to the maintainer, who adds them at merge.
   `CONTRIBUTING.ja.md` is its copy; change both in one commit.
 - Prefer editing an existing file over adding a new one.
 

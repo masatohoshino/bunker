@@ -1,0 +1,45 @@
+name: Release
+
+# A tag vX.Y.Z makes the draft release vX.Y.Z: the checks run on the tagged
+# commit, coord is built again with the Go .go-version names and must give
+# the sums the commit's coord.sha256 holds, and the nine files go to the
+# draft, which tools/release checks as GitHub serves them. A person
+# publishes the draft; tools/release promote then moves main (RELEASING.md).
+# Run again, it fills the same draft again; a published release stays.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: verify
+        run: tools/release verify --tag "$GITHUB_REF_NAME" --dist "$RUNNER_TEMP/dist"
+      - name: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release draft --repo "$GITHUB_REPOSITORY" --dist "$RUNNER_TEMP/dist"

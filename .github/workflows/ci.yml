@@ -5,19 +5,25 @@ on:
   push:
     branches:
       - main
+      - next
+      # An emergency fix's branch (RELEASING.md).
+      - 'fix-*'
+  # The release workflow runs these checks on the tagged commit first.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.workflow }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: coord
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The tests take 5 to 10 minutes on a hosted runner; one took longer.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -25,17 +31,17 @@ jobs:
           go-version-file: go.mod
       - name: shellcheck
         run: >-
-          shellcheck plugins/bunker/skills/bunker-memory/scripts/coord tools/build-coord tools/snapshot
-          tools/release-gate plugins/bunker/skills/bunker/scripts/lead-digest
+          shellcheck plugins/bunker/skills/bunker-memory/scripts/coord tools/build-coord tools/check-tree
+          tools/release tools/public-text-check tools/release-gate plugins/bunker/skills/bunker/scripts/lead-digest
           plugins/bunker/skills/bunker/scripts/lead-resume plugins/bunker/skills/bunker/scripts/lead-commit
           plugins/bunker/skills/bunker/scripts/lead-coord tests/run-tests.sh tests/launcher-tests.sh
-          tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/windows-smoke.sh
+          tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/release-tests.sh tests/windows-smoke.sh
           tests/stub/gh tests/stub/sleep tests/stub/codex plugins/bunker/hooks/session-start plugins/bunker/codex/setup plugins/bunker/codex/launcher
           plugins/bunker/claude/setup plugins/bunker/claude/launcher
       - name: go vet and go test
         run: go vet ./... && go test ./...
       - name: release build
-        run: tools/build-coord
+        run: tools/build-coord --dist "$RUNNER_TEMP/dist"
       - name: coord tests
         run: bash tests/run-tests.sh
       - name: launcher tests
@@ -46,3 +52,43 @@ jobs:
         run: bash tests/lead-commit-tests.sh
       - name: docs tests
         run: bash tests/docs-tests.sh
+      - name: release tests
+        run: bash tests/release-tests.sh
+
+  # A release's pull request (from a branch release-X.Y.Z of this
+  # repository) and main carry a release: tools/release verify builds
+  # coord again with the Go .go-version names and compares it with
+  # coord.sha256. A push to next or fix-* that changes coord.sha256 brought
+  # a release in, which tools/release merged checks: a release's pull
+  # request merged, or a release brought back from main after an emergency
+  # fix (RELEASING.md). Any other pull request keeps the version, but one
+  # that brings a release back. The text of a pull request is checked by
+  # pr-text.yml, which runs again when it is edited.
+  release:
+    name: release check
+    if: github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OWN: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: release
+        if: github.ref == 'refs/heads/main' || env.OWN == 'true' && startsWith(github.head_ref, 'release-')
+        run: tools/release verify
+      - name: a release merged
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: tools/release merged "$BEFORE"
+      - name: the version stays
+        if: github.event_name == 'pull_request' && !(env.OWN == 'true' && startsWith(github.head_ref, 'release-'))
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: tools/release pr-check "$BASE"

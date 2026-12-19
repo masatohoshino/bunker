@@ -10,7 +10,7 @@
 # every skill's SKILL.md fits Codex's limit, keeps its front matter in
 # plain lines and names each file in its references/ as a coord guide topic, muse.md's pointers into connector.md resolve, and each
 # place that tells a reader what 🐾 means still says it, every link into
-# this repository and its anchor resolve, and tools/snapshot builds the public tree from HEAD and
+# this repository and its anchor resolve, and tools/check-tree passes HEAD and
 # refuses a tree with a file outside its rule or without one the plugin
 # needs. No network.
 set -u
@@ -643,26 +643,21 @@ printf 'const docsURL = "%s/blob/main/"\nx := docsURL + "a.md#labels"\n' "$pub" 
 if [ -n "$(broken_links "$lt" "$lt/c.go")" ]; then ok; else bad 'a coord message naming a missing heading passes'; fi
 rm -rf "$lt"
 
-# The public tree: tools/snapshot builds it from the commit checked out and
-# checks it; a tree with a private file, a file in the plugin folder that is
-# not a run-time file, or without a file the plugin needs fails the check.
-# Each row: what is done to the built tree.
-name=public-tree
+# The tree: tools/check-tree passes the commit checked out; a tree with a
+# file kept out of the repository, a file the rule does not name, a file
+# in the plugin folder that is not a run-time file, or without a file the
+# plugin needs fails it. Each row: what is done to the commit's tree.
+name=tree
 snap=$(mktemp -d)
-# Built where git has no name, as on a fresh computer or a CI runner.
-nameless() {
-  env -u EMAIL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL \
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"
-}
-if nameless "$root/tools/snapshot" "$snap/t" HEAD >"$snap/log" 2>&1; then
-  ok
-  t=$snap/t
-  while IFS='|' read -r what act undo; do
-    (cd "$t" && eval "$act")
-    if "$root/tools/snapshot" --check "$t" >/dev/null 2>&1; then bad "a tree with $what passes the check"; else ok; fi
-    (cd "$t" && eval "$undo")
-  done <<'ROWS'
-a private picture source|mkdir -p assets/art/x && : >assets/art/x/a.svg|rm -r assets/art
+if "$root/tools/check-tree" >"$snap/log" 2>&1; then ok; else bad "tools/check-tree fails on HEAD: $(tail -n 3 "$snap/log")"; fi
+t=$snap/t
+mkdir "$t" && git -C "$root" archive --format=tar HEAD | tar -x -C "$t"
+while IFS='|' read -r what act undo; do
+  (cd "$t" && eval "$act")
+  if "$root/tools/check-tree" --dir "$t" >/dev/null 2>&1; then bad "a tree with $what passes the check"; else ok; fi
+  (cd "$t" && eval "$undo")
+done <<'ROWS'
+a picture source|mkdir -p assets/art/x && : >assets/art/x/a.svg|rm -r assets/art
 a note in the plugin folder|: >plugins/bunker/notes.txt|rm plugins/bunker/notes.txt
 no guide topic file|mv plugins/bunker/skills/bunker/references/digest.md ../digest.md|mv ../digest.md plugins/bunker/skills/bunker/references/digest.md
 no icon Codex shows|mv plugins/bunker/assets/icon.svg ../icon.svg|mv ../icon.svg plugins/bunker/assets/icon.svg
@@ -672,23 +667,23 @@ a marketplace naming another folder|cp .claude-plugin/marketplace.json ../mk && 
 no muse.md|mv plugins/bunker/skills/bunker-memory/muse.md ../muse|mv ../muse plugins/bunker/skills/bunker-memory/muse.md
 a plugin LICENSE of its own|cp plugins/bunker/LICENSE ../lic && echo x >>plugins/bunker/LICENSE|mv ../lic plugins/bunker/LICENSE
 ROWS
-  if "$root/tools/snapshot" --check "$t" >/dev/null 2>&1; then ok; else bad 'the built tree fails the check after the rows'; fi
-  # A release (on top of a public main) needs coord.sha256 of its version,
-  # which HEAD, no release, does not carry.
-  if nameless "$root/tools/snapshot" "$snap/r" HEAD "$t" >"$snap/rlog" 2>&1; then bad 'a release tree without coord.sha256 was built'
-  elif grep -q 'no coord.sha256 of' "$snap/rlog"; then ok; else bad "a release tree failed for another reason: $(tail -n 1 "$snap/rlog")"; fi
-  # A tracked file the rule does not name stops the build.
-  if git clone -q --depth 1 "file://$(cd "$root" && pwd)" "$snap/c" 2>/dev/null; then
-    cp "$root/tools/snapshot" "$snap/c/tools/snapshot"
-    : >"$snap/c/docs/notes.md"
-    git -C "$snap/c" add docs/notes.md && nameless git -C "$snap/c" -c user.name=t -c user.email=t@example.invalid commit -qm note
-    if "$snap/c/tools/snapshot" "$snap/u" HEAD >"$snap/ulog" 2>&1; then bad 'a commit with a file the rule does not name was built'
-    elif grep -q 'docs/notes.md is neither public nor private' "$snap/ulog"; then ok; else bad "an unsorted file failed for another reason: $(tail -n 1 "$snap/ulog")"; fi
-  else
-    bad 'cannot clone the repository for the unsorted-file row'
-  fi
+if "$root/tools/check-tree" --dir "$t" >/dev/null 2>&1; then ok; else bad 'the tree fails the check after the rows'; fi
+# A commit is checked as git archive gives it: a picture source committed
+# fails, with the reason.
+if git clone -q "file://$(cd "$root" && pwd)" "$snap/c" 2>/dev/null; then
+  cp "$root/tools/check-tree" "$snap/c/tools/check-tree"
+  mkdir -p "$snap/c/assets/art/x" && : >"$snap/c/assets/art/x/a.svg"
+  git -C "$snap/c" add assets/art && git -C "$snap/c" -c user.name=t -c user.email=t@example.invalid commit -qm art
+  if "$snap/c/tools/check-tree" HEAD >"$snap/clog" 2>&1; then bad 'a commit with a picture source passes the check'
+  elif grep -q 'assets/art/x/a.svg is kept out of this repository: the pictures' "$snap/clog"; then ok; else bad "a commit with a picture source failed for another reason: $(tail -n 1 "$snap/clog")"; fi
+  # A file export-ignore keeps out of the archive is still one the commit
+  # holds.
+  git -C "$snap/c" rm -rq assets/art && : >"$snap/c/docs/notes.md" && echo 'docs/notes.md export-ignore' >>"$snap/c/.gitattributes"
+  git -C "$snap/c" add -A && git -C "$snap/c" -c user.name=t -c user.email=t@example.invalid commit -qm hidden
+  if "$snap/c/tools/check-tree" HEAD >"$snap/clog" 2>&1; then bad 'a commit with an export-ignored file outside the rule passes the check'
+  elif grep -q 'docs/notes.md is not in the rule' "$snap/clog"; then ok; else bad "an export-ignored file failed for another reason: $(tail -n 1 "$snap/clog")"; fi
 else
-  bad "tools/snapshot fails on HEAD: $(tail -n 3 "$snap/log")"
+  bad 'cannot clone the repository for the commit row'
 fi
 rm -rf "$snap"
 

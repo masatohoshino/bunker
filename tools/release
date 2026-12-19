@@ -1,0 +1,436 @@
+#!/usr/bin/env bash
+# release: the steps of a bunker release that a tool can take, the same on
+# a maintainer's computer and in .github/workflows/release.yml. RELEASING.md
+# says when each runs and what a person does between them.
+#
+#   tools/release prepare X.Y.Z
+#       On a clean checkout of next (or of an emergency fix's fix-X.Y.Z),
+#       at the same commit as on origin: renames the
+#       CHANGELOG's Unreleased section X.Y.Z, sets X.Y.Z in the four
+#       manifests and the launcher, builds coord with tools/build-coord
+#       (which writes coord.sha256), commits that on the new branch
+#       release-X.Y.Z, and runs verify on it.
+#   tools/release verify [--tag vX.Y.Z] [--dist DIR]
+#       The release check of the commit checked out: one version in the
+#       manifests and the launcher (and the tag's, with --tag); the
+#       CHANGELOG's first section is that version, with no Unreleased one;
+#       coord.sha256 is that version's, built with the Go .go-version
+#       names; coord built again here, with that Go, into DIR (default a
+#       scratch folder) gives the six sums coord.sha256 holds;
+#       tools/check-tree passes; the release notes pass
+#       tools/public-text-check.
+#   tools/release pr-check BASE
+#       A pull request that is not a release: the version and coord.sha256
+#       are BASE's (a commit, as origin/next), or, in one that brings an
+#       emergency fix's release back from main, those of the release's tag
+#       (as merged checks).
+#   tools/release merged BEFORE
+#       In CI, on a push to next or fix-X.Y.Z from BEFORE: when the push
+#       changes coord.sha256, a release came in. A release's pull request
+#       merged: verify. A release brought back from main, with the
+#       CHANGELOG's Unreleased section kept first: the tag vX.Y.Z of the
+#       version is in the history, the manifests give X.Y.Z, coord.sha256
+#       is the tag's, and the CHANGELOG's section X.Y.Z comes right after
+#       Unreleased.
+#   tools/release notes
+#       Prints the CHANGELOG section of the version: the release notes.
+#   tools/release draft --repo OWNER/NAME --dist DIR
+#       In the release workflow, after verify --tag --dist DIR: makes the
+#       draft release of the tag vX.Y.Z of the commit checked out, or, when
+#       a draft of it is there, empties it, then uploads the nine files of
+#       DIR and runs check-assets. It refuses a release already published.
+#   tools/release check-assets vX.Y.Z --repo OWNER/NAME
+#       The release (a draft too) holds exactly the nine files a release
+#       carries, as GitHub serves them: each coord the sum the tag's
+#       coord.sha256 gives, SHA256SUMS those six lines, LICENSE and
+#       THIRD_PARTY_NOTICES the tag's.
+#   tools/release publish vX.Y.Z --repo OWNER/NAME
+#       A person's step: publishes the draft once no Release run of the tag
+#       is queued or running (a run refills the draft) and check-assets
+#       passes on it.
+#   tools/release promote vX.Y.Z --repo OWNER/NAME [--remote NAME]
+#       After the release was published: the tag is v of the version its
+#       commit carries, OWNER/NAME is the remote's repository and the
+#       launcher's RELEASE_REPO at the tag; the release is published, its files
+#       download as a launcher downloads them (gh release download) and
+#       pass check-assets, and main of the remote (default origin) is behind
+#       the tag's commit; then main moves there, without force. It says
+#       when main is not in next, as after an emergency fix.
+#
+# GitHub only through gh, its REST API and gh release download. GO names
+# the go command, as for tools/build-coord. Bash 3.2.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+go=${GO:-go}
+launcher=plugins/bunker/skills/bunker-memory/scripts/coord
+sums=plugins/bunker/skills/bunker-memory/scripts/coord.sha256
+changelog=plugins/bunker/CHANGELOG.md
+manifests='.claude-plugin/marketplace.json plugins/bunker/.claude-plugin/plugin.json plugins/bunker/.codex-plugin/plugin.json plugins/bunker/plugin.json'
+assets='coord-darwin-amd64 coord-darwin-arm64 coord-linux-amd64 coord-linux-arm64 coord-windows-amd64.exe coord-windows-arm64.exe SHA256SUMS LICENSE THIRD_PARTY_NOTICES'
+
+die() {
+  printf 'release: %s\n' "$*" >&2
+  exit 1
+}
+usage() {
+  sed -n '/^#   tools\/release/p' "$0" | sed 's/^#   /usage: /' >&2
+  exit 2
+}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+semver() { printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; }
+# newer A B: A is a higher version than B.
+newer() {
+  local a=$1 b=$2 x y
+  while [ -n "$a" ]; do
+    x=${a%%.*} y=${b%%.*}
+    [ "$x" -eq "$y" ] || { [ "$x" -gt "$y" ] && return 0 || return 1; }
+    case $a in *.*) a=${a#*.} b=${b#*.} ;; *) a='' ;; esac
+  done
+  return 1
+}
+# The version the launcher carries, in the working tree or at a commit.
+version_at() { # [commit]
+  if [ -n "${1:-}" ]; then
+    git -C "$root" show "$1:$launcher" | sed -n 's/^VERSION=//p'
+  else
+    sed -n 's/^VERSION=//p' "$root/$launcher"
+  fi
+}
+pinned_go() {
+  [ -f "$root/.go-version" ] || die "no .go-version: it names the Go a release is built with"
+  printf 'go%s' "$(tr -d ' \n' <"$root/.go-version")"
+}
+# A release is built with the Go .go-version names: another Go gives other
+# bytes, which coord.sha256 would not hold.
+need_go() {
+  local want have
+  want=$(pinned_go)
+  # The Go build-coord runs: this one, whatever GOTOOLCHAIN or go env -w say.
+  have=$(GOENV=off GOTOOLCHAIN=local "$go" env GOVERSION 2>/dev/null) || die "cannot run $go"
+  [ "$have" = "$want" ] || die "a release is built with $want (.go-version), and $go is $have: install $want and name it with GO"
+}
+clean() {
+  [ -z "$(git -C "$root" status --porcelain)" ] || die "the checkout has changes; commit or remove them first"
+}
+# The CHANGELOG section of version V, without its heading.
+section() { # version file
+  awk -v h="## $1" '$0 == h { p = 1; next } p && /^## / { exit } p' "$2" | sed -e '/./,$!d'
+}
+# The six sums coord.sha256 holds, without its two header lines.
+sums_of() { grep -v '^#' "$1"; }
+
+# The version a manifest gives, in the working tree or at a commit.
+manifest_version() { # path [commit]
+  local q=.version
+  [ "$1" != .claude-plugin/marketplace.json ] || q='.plugins[0].version'
+  if [ -n "${2:-}" ]; then git show "$2:$1" | jq -r "$q"; else jq -r "$q" "$1"; fi
+}
+
+verify() { # [tag] [dist]
+  local tag=$1 dist=$2 v f m sv sg want
+  cd "$root"
+  clean
+  v=$(version_at)
+  semver "$v" || die "the launcher's VERSION is '$v', not a version"
+  for f in $manifests; do
+    m=$(manifest_version "$f")
+    [ "$m" = "$v" ] || die "$f gives version $m, and the launcher $v"
+  done
+  [ -z "$tag" ] || [ "$tag" = "v$v" ] || die "the tag $tag is not v$v, the version the commit carries"
+  ! grep -qx '## Unreleased' "$changelog" || die "$changelog still has an Unreleased section: a release renames it to its version"
+  [ "$(grep -m1 '^## ' "$changelog")" = "## $v" ] || die "the first section of $changelog is not ## $v"
+  [ -n "$(section "$v" "$changelog")" ] || die "the section $v of $changelog is empty"
+  [ -f "$sums" ] || die "no $sums"
+  sv=$(sed -n 1p "$sums") sg=$(sed -n 2p "$sums")
+  [ "$sv" = "# coord $v" ] || die "$sums is of another version ($sv): run tools/build-coord with $(pinned_go) and commit it"
+  want=$(pinned_go)
+  [ "$sg" = "# built with $want" ] || die "$sums says '${sg#\# }', and .go-version names $want"
+  need_go
+  "$root/tools/check-tree" HEAD
+  section "$v" "$changelog" >"$tmp/notes"
+  "$root/tools/public-text-check" "$tmp/notes" || die "the release notes (the section $v of $changelog) name something private"
+  [ -n "$dist" ] || dist=$tmp/dist
+  "$root/tools/build-coord" --dist "$dist" >/dev/null
+  sums_of "$sums" >"$tmp/want"
+  if ! cmp -s "$tmp/want" "$dist/SHA256SUMS"; then
+    diff "$tmp/want" "$dist/SHA256SUMS" | sed 's/^/  /' >&2 || :
+    die "coord built here with $want does not give the sums $sums holds (< committed, > built)"
+  fi
+  printf 'release: %s at %s passes: one version, its CHANGELOG section, coord.sha256 rebuilt with %s (6 of 6 equal), the tree, the notes\n' \
+    "v$v" "$(git rev-parse --short HEAD)" "$want"
+}
+
+prepare() { # version
+  local new=$1 old f b base
+  semver "$new" || die "prepare takes the new version, as 0.42.1; got '$new'"
+  cd "$root"
+  clean
+  b=$(git symbolic-ref -q --short HEAD) || die "check out next (or fix-X.Y.Z) first"
+  case $b in next | fix-*) ;; *) die "a release is prepared on next or on an emergency fix's fix-X.Y.Z, not on $b" ;; esac
+  git fetch -q origin "+refs/heads/$b:refs/remotes/origin/$b" || die "cannot fetch $b from origin"
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/remotes/origin/$b")" ] ||
+    die "$b here is not $b on origin: pull it (or push it) first"
+  old=$(version_at)
+  newer "$new" "$old" || die "$new is not newer than $old, the version the checkout carries"
+  need_go
+  grep -qx '## Unreleased' "$changelog" || die "$changelog has no Unreleased section: nothing to release"
+  [ "$(grep -m1 '^## ' "$changelog")" = '## Unreleased' ] || die "the Unreleased section of $changelog is not its first"
+  [ -n "$(section Unreleased "$changelog")" ] || die "the Unreleased section of $changelog is empty: nothing to release"
+  base=$b b=release-$new
+  ! git show-ref --verify -q "refs/heads/$b" || die "the branch $b is already there"
+  git switch -q -c "$b"
+  sed "s/^## Unreleased\$/## $new/" "$changelog" >"$tmp/cl" && cat "$tmp/cl" >"$changelog"
+  for f in $manifests; do
+    sed "s/\"version\": \"$old\"/\"version\": \"$new\"/" "$f" >"$tmp/m" && cat "$tmp/m" >"$f"
+  done
+  sed "s/^VERSION=$old\$/VERSION=$new/" "$launcher" >"$tmp/l" && cat "$tmp/l" >"$launcher"
+  "$root/tools/build-coord" >/dev/null
+  # shellcheck disable=SC2086 # the list of paths, none with a space
+  git add -- $manifests "$launcher" "$sums" "$changelog"
+  git -c core.autocrlf=false commit -q -m "release: bunker $new" -m "The version in the manifests and the launcher, the CHANGELOG's Unreleased section as $new, and coord.sha256 of the coord built with $(pinned_go)."
+  verify '' ''
+  printf 'release: the branch %s holds the release commit %s; push it and open a pull request to %s (RELEASING.md)\n' "$b" "$(git rev-parse --short HEAD)" "$base"
+}
+
+# released v: the tag vV is a commit in HEAD's history.
+released() {
+  git rev-parse -q --verify "refs/tags/v$1^{commit}" >/dev/null && git merge-base --is-ancestor "v$1^{commit}" HEAD
+}
+
+# back: HEAD brings the release of its version back from main, as after an
+# emergency fix (RELEASING.md): the version and coord.sha256 are its tag's,
+# which the release checked, and the CHANGELOG keeps next's Unreleased
+# section (when there is one) first and the release's section under it.
+back() {
+  local v f m
+  v=$(version_at HEAD)
+  released "$v" || die "the version $v has no tag v$v in this commit's history: a version changes only in a release's pull request (RELEASING.md)"
+  for f in $manifests; do
+    m=$(manifest_version "$f" HEAD)
+    [ "$m" = "$v" ] || die "$f gives version $m, and the launcher $v"
+  done
+  git diff --quiet "v$v" HEAD -- "$sums" || die "$sums is not the one of v$v, the release this brings back"
+  git show "HEAD:$changelog" >"$tmp/back-cl"
+  [ "$(grep '^## ' "$tmp/back-cl" | sed -n '1{/^## Unreleased$/d;}; p' | sed -n 1p)" = "## $v" ] ||
+    die "$changelog does not keep ## Unreleased first and ## $v under it (RELEASING.md, An emergency fix)"
+  printf 'release: v%s comes back from its tag: the version and coord.sha256 are the release'"'"'s\n' "$v"
+}
+
+merged() { # before
+  cd "$root"
+  # A new branch (no commit before) comes from a tag already verified.
+  if ! git cat-file -e "$1^{commit}" 2>/dev/null || git diff --quiet "$1" HEAD -- "$sums"; then
+    echo 'release: no release in this push'
+  elif git show "HEAD:$changelog" >"$tmp/merged-cl" && grep -qx '## Unreleased' "$tmp/merged-cl"; then
+    back
+  else
+    verify '' ''
+  fi
+}
+
+pr_check() { # base
+  local base=$1 v bv
+  cd "$root"
+  git rev-parse --verify -q "$base^{commit}" >/dev/null || die "$base is not a commit"
+  v=$(version_at HEAD) bv=$(version_at "$base")
+  if [ "$v" != "$bv" ] && released "$v"; then
+    back
+    return
+  fi
+  [ "$v" = "$bv" ] || die "this pull request changes the version from $bv to $v: a version changes only in a release's pull request (RELEASING.md)"
+  git diff --quiet "$base" HEAD -- "$sums" || die "this pull request changes $sums, which only a release's pull request does (RELEASING.md)"
+  printf 'release: the version stays %s, and coord.sha256 as on %s\n' "$v" "$base"
+}
+
+# The release of a tag, as one JSON object on stdout, or nothing; drafts
+# are listed to the repository's writers only.
+release_of() { # repo tag
+  gh api --paginate "repos/$1/releases?per_page=100" | jq -c --arg t "$2" '.[] | select(.tag_name == $t)' | head -n 1
+}
+
+# fetch_api repo id dir: each asset of the release, by the API, into dir.
+fetch_api() {
+  local repo=$1 id=$2 dir=$3 a n
+  gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" | jq -r '.[] | "\(.id) \(.name)"' >"$tmp/assets"
+  while read -r a n; do
+    case $n in */* | .* | '') die "the release holds an asset named '$n'" ;; esac
+    gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$a" >"$dir/$n"
+  done <"$tmp/assets"
+}
+
+# same_assets tag dir: dir holds exactly the nine files, each as the tag's
+# commit says.
+same_assets() {
+  local tag=$1 dir=$2 a got want bad=0
+  got=$(cd "$dir" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')
+  # shellcheck disable=SC2086 # the list of names, none with a space
+  want=$(printf '%s\n' $assets | LC_ALL=C sort | tr '\n' ' ')
+  [ "$got" = "$want" ] || { printf 'release: the release holds %s\nrelease: a release holds %s\n' "$got" "$want" >&2; return 1; }
+  git -C "$root" show "$tag^{commit}:$sums" >"$tmp/tagsums"
+  sums_of "$tmp/tagsums" >"$tmp/tagsix"
+  cmp -s "$tmp/tagsix" "$dir/SHA256SUMS" || { echo "release: SHA256SUMS of the release is not the six lines of $sums at $tag" >&2; bad=1; }
+  for a in $assets; do
+    case $a in
+      coord-*)
+        want=$(awk -v a="$a" '$2 == a { print $1 }' "$tmp/tagsix")
+        got=$(if command -v sha256sum >/dev/null; then sha256sum "$dir/$a"; else shasum -a 256 "$dir/$a"; fi | cut -d' ' -f1)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "release: $a hashes to $got, and $sums at $tag gives ${want:-none}" >&2; bad=1; }
+        ;;
+      LICENSE | THIRD_PARTY_NOTICES)
+        git -C "$root" show "$tag^{commit}:$a" >"$tmp/file"
+        cmp -s "$tmp/file" "$dir/$a" || { echo "release: $a of the release is not $a at $tag" >&2; bad=1; }
+        ;;
+    esac
+  done
+  [ "$bad" = 0 ]
+}
+
+check_assets() { # tag repo
+  local tag=$1 repo=$2 rel
+  git -C "$root" rev-parse --verify -q "$tag^{commit}" >/dev/null || die "no tag $tag here: git fetch --tags first"
+  rel=$(release_of "$repo" "$tag")
+  [ -n "$rel" ] || die "$repo has no release of $tag"
+  mkdir -p "$tmp/got"
+  fetch_api "$repo" "$(printf '%s' "$rel" | jq -r .id)" "$tmp/got"
+  same_assets "$tag" "$tmp/got" || die "the release $tag of $repo does not hold what $tag says"
+  printf 'release: the %s %s of %s holds the nine files %s says\n' \
+    "$(printf '%s' "$rel" | jq -r 'if .draft then "draft" else "release" end')" "$tag" "$repo" "$tag"
+}
+
+draft() { # repo dist
+  local repo=$1 dist=$2 v tag head rel id url a
+  cd "$root"
+  v=$(version_at) tag=v$v
+  head=$(git rev-parse HEAD)
+  [ "$(git rev-parse -q --verify "$tag^{commit}" || :)" = "$head" ] || die "the tag $tag is not the commit checked out"
+  [ -f "$dist/SHA256SUMS" ] || die "$dist holds no build: run verify --tag $tag --dist $dist first"
+  section "$v" "$changelog" >"$tmp/notes"
+  rel=$(release_of "$repo" "$tag")
+  if [ -z "$rel" ]; then
+    rel=$(jq -n --arg t "$tag" --rawfile b "$tmp/notes" '{tag_name: $t, name: $t, body: $b, draft: true}' |
+      gh api -X POST "repos/$repo/releases" --input -)
+    echo "release: made the draft $tag"
+  else
+    [ "$(printf '%s' "$rel" | jq -r .draft)" = true ] || die "the release $tag is already published: a change needs a new version"
+    id=$(printf '%s' "$rel" | jq -r .id)
+    # GitHub turns a draft's tag into untagged-... on an edit without it.
+    jq -n --arg t "$tag" --rawfile b "$tmp/notes" '{tag_name: $t, name: $t, body: $b}' |
+      gh api -X PATCH "repos/$repo/releases/$id" --input - >/dev/null
+    gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" | jq -r '.[].id' | while read -r a; do
+      gh api -X DELETE "repos/$repo/releases/assets/$a" >/dev/null
+    done
+    echo "release: emptied the draft $tag to fill it again"
+  fi
+  id=$(printf '%s' "$rel" | jq -r .id)
+  url=$(printf '%s' "$rel" | jq -r '.upload_url' | sed 's/{.*//')
+  for a in $assets; do
+    gh api -X POST "$url?name=$a" -H 'Content-Type: application/octet-stream' --input "$dist/$a" >/dev/null
+  done
+  check_assets "$tag" "$repo"
+  printf 'release: the draft %s waits for a person to publish it: %s\n' "$tag" "$(printf '%s' "$rel" | jq -r .html_url)"
+}
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# The GitHub repository a remote pushes to, as OWNER/NAME, from its URL as
+# configured (not as insteadOf rewrites it); "" when it is not GitHub's.
+remote_repo() { # remote
+  local u
+  u=$(git config "remote.$1.pushurl" || git config "remote.$1.url") || return 0
+  u=${u%/} u=${u%.git}
+  case $u in
+    https://github.com/*/*) u=${u#https://github.com/} ;;
+    git@github.com:*/*) u=${u#git@github.com:} ;;
+    ssh://git@github.com/*/*) u=${u#ssh://git@github.com/} ;;
+    *) return 0 ;;
+  esac
+  case $u in */*/*) return 0 ;; esac
+  printf '%s' "$u"
+}
+
+publish() { # tag repo
+  local tag=$1 repo=$2 rel id runs
+  cd "$root"
+  rel=$(release_of "$repo" "$tag")
+  [ -n "$rel" ] || die "$repo has no release of $tag"
+  [ "$(printf '%s' "$rel" | jq -r .draft)" = true ] || die "the release $tag is already published"
+  runs=$(gh api "repos/$repo/actions/workflows/release.yml/runs?branch=$tag&per_page=20" |
+    jq '[.workflow_runs[] | select(.status != "completed")] | length')
+  [ "$runs" = 0 ] || die "a Release run of $tag is queued or running, and it fills the draft again: publish once it ended"
+  check_assets "$tag" "$repo"
+  id=$(printf '%s' "$rel" | jq -r .id)
+  # The edit names the tag: GitHub makes a draft untagged on one without it.
+  jq -n --arg t "$tag" '{tag_name: $t, draft: false}' | gh api -X PATCH "repos/$repo/releases/$id" --input - >/dev/null
+  printf 'release: published %s; tools/release promote %s --repo %s moves main\n' "$tag" "$tag" "$repo"
+}
+
+promote() { # tag repo remote
+  local tag=$1 repo=$2 remote=$3 rel at main r v
+  cd "$root"
+  r=$(remote_repo "$remote")
+  [ -n "$r" ] && [ "$(lower "$r")" = "$(lower "$repo")" ] ||
+    die "the remote $remote pushes to ${r:-a repository not on GitHub}, not $repo; main stays"
+  git fetch -q "$remote" "refs/tags/$tag:refs/tags/$tag" "+refs/heads/main:refs/remotes/$remote/main" ||
+    die "cannot fetch $tag and main from $remote"
+  v=$(version_at "$tag^{commit}")
+  [ "$tag" = "v$v" ] || die "the tag $tag is on a commit of version $v; main stays"
+  r=$(git show "$tag^{commit}:$launcher" | sed -n 's/^RELEASE_REPO=//p')
+  [ "$(lower "$r")" = "$(lower "$repo")" ] || die "the launcher at $tag downloads from $r, not $repo; main stays"
+  rel=$(release_of "$repo" "$tag")
+  [ -n "$rel" ] || die "$repo has no release of $tag"
+  [ "$(printf '%s' "$rel" | jq -r .draft)" = false ] || die "the release $tag is a draft: a person publishes it first (RELEASING.md); main stays"
+  [ "$(printf '%s' "$rel" | jq -r .prerelease)" = false ] || die "the release $tag is a pre-release; main stays"
+  [ "$(printf '%s' "$rel" | jq -r .immutable)" = true ] ||
+    die "the release $tag is not immutable, so its files and tag can still change: turn on immutable releases (RELEASING.md, Repository settings) and release the next version; main stays"
+  mkdir -p "$tmp/dl"
+  gh release download "$tag" --repo "github.com/$repo" --dir "$tmp/dl" >/dev/null 2>"$tmp/err" ||
+    die "the release $tag does not download as a launcher downloads it: $(cat "$tmp/err")"
+  same_assets "$tag" "$tmp/dl" || die "the published release $tag does not hold what $tag says; main stays"
+  at=$(git rev-parse "$tag^{commit}")
+  main=$(git rev-parse "refs/remotes/$remote/main")
+  if [ "$main" = "$at" ]; then
+    echo "release: main of $remote is already at $tag"
+  else
+    git merge-base --is-ancestor "$main" "$at" || die "main of $remote is not behind $tag, so it cannot move there without force"
+    git push -q "$remote" "$at:refs/heads/main" || die "cannot push main of $remote"
+    printf 'release: main of %s moved to %s (%s)\n' "$remote" "$tag" "$(git rev-parse --short "$at")"
+  fi
+  if git fetch -q "$remote" "+refs/heads/next:refs/remotes/$remote/next" 2>/dev/null &&
+    ! git merge-base --is-ancestor "$at" "refs/remotes/$remote/next"; then
+    printf 'release: %s is not in next of %s: open a pull request from main to next (RELEASING.md, Emergency fix)\n' "$tag" "$remote"
+  fi
+}
+
+repo_arg() { [ "${1:-}" = --repo ] && [ -n "${2:-}" ] || usage; }
+case ${1:-} in
+  prepare) [ $# = 2 ] || usage; prepare "$2" ;;
+  verify)
+    shift
+    tag='' dist=''
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --tag) tag=${2:?} && shift ;;
+        --dist) dist=${2:?} && shift ;;
+        *) usage ;;
+      esac
+      shift
+    done
+    verify "$tag" "$dist"
+    ;;
+  pr-check) [ $# = 2 ] || usage; pr_check "$2" ;;
+  merged) [ $# = 2 ] || usage; merged "$2" ;;
+  notes) [ $# = 1 ] || usage; section "$(version_at)" "$root/$changelog" ;;
+  publish) [ $# = 4 ] || usage; repo_arg "$3" "$4"; publish "$2" "$4" ;;
+  draft) [ $# = 5 ] && [ "$4" = --dist ] || usage; repo_arg "$2" "$3"; draft "$3" "$5" ;;
+  check-assets) [ $# = 4 ] || usage; repo_arg "$3" "$4"; check_assets "$2" "$4" ;;
+  promote)
+    [ $# = 4 ] || [ $# = 6 ] || usage
+    repo_arg "$3" "$4"
+    remote=origin
+    [ $# = 4 ] || { [ "$5" = --remote ] || usage; remote=$6; }
+    promote "$2" "$4" "$remote"
+    ;;
+  *) usage ;;
+esac

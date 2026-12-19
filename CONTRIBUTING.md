@@ -43,8 +43,12 @@ that is how the list grows.
   `tools/` are read line by line, because they run with the credentials of
   the person who installed bunker or reach an agent as instructions. Keep
   them small and say why each line changes.
-- Do not change the version or `CHANGELOG.md`: the maintainer does that
-  at release.
+- Open the pull request against the branch `next`
+  ([RELEASING.md](RELEASING.md) says why). Do not change the version or
+  `CHANGELOG.md`: the maintainer adds the CHANGELOG line at merge.
+- Leave out of its title, body and commits a path in your home folder and
+  the name of a private repository; CI checks them with
+  `tools/public-text-check`.
 - Keep at most two pull requests open at a time.
 
 ## Before you open one

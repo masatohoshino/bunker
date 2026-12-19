@@ -2605,7 +2605,10 @@ for cmd in note state request result issue-new body-set section-set result-set; 
       result-set) run result-set 102 --body-file "$f" "$@" --repo $R ;;
     esac
     rc_is 0
-    if all_text | grep -qxF "$want" && ! all_text | grep -qF "$work/media/"; then ok; else bad "the text does not hold the file references: $(all_text | grep -F 'chart' || true)"; fi
+    # Read whole, then matched: grep -q leaves at an Issue body's match while
+    # jq still writes the comments, and under pipefail that SIGPIPE fails it.
+    text=$(all_text)
+    if grep -qxF "$want" <<<"$text" && ! grep -qF "$work/media/" <<<"$text"; then ok; else bad "the text does not hold the file references: $(grep -F 'chart' <<<"$text" || true)"; fi
     pid=$(asset_of "$prel" "$psha.png")
     if [ -n "$pid" ] && cmp -s "$png" "$STUB_DIR/assets/$pid"; then ok; else bad "the chart is not kept"; fi
     if [ $many = several ]; then
@@ -5518,10 +5521,17 @@ for t in ../../../../../settings.json /etc/passwd write.md ..; do
   out=$("$cfg/bunker/coord" guide "$t" 2>&1); rc=$?
   rc_is 2; lacks 'permissions|root:'
 done
-# What changed since a version is every section after it; how a Mission is
-# written is the README's section; a guide ends with this host's actor and the language line.
+# What changed since a version is every section after it, never the
+# Unreleased one a pull request adds to (no installed copy has it yet);
+# how a Mission is written is the README's section; a guide ends with this
+# host's actor and the language line.
+for f in "$cache"/*/CHANGELOG.md; do
+  if ! grep -qx '## Unreleased' "$f"; then
+    { printf '# Changelog\n\n## Unreleased\n\n- Not out yet.\n' && sed 1d "$f"; } >"$f.new" && mv "$f.new" "$f"
+  fi
+done
 out=$("$cfg/bunker/coord" guide changes 0.34.1 2>&1); rc=$?
-rc_is 0; has '^## 0\.34\.2$'; has '^## 0\.34\.3$'; lacks '^## 0\.34\.1$'
+rc_is 0; has '^## 0\.34\.2$'; has '^## 0\.34\.3$'; lacks '^## 0\.34\.1$'; lacks '^## Unreleased$'
 out=$("$cfg/bunker/coord" guide mission 2>&1); rc=$?
 rc_is 0; has '^### Task$'; lacks '^## What it runs'
 out=$(CLAUDECODE=1 "$cfg/bunker/coord" guide write 2>&1)
@@ -5537,7 +5547,12 @@ v=$(sed -n 's/^VERSION=//p' "$here/../plugins/bunker/skills/bunker-memory/script
 b=$(ls "$BUNKER_DIR/bin/coord-$v-"*); tail=${b##*/coord-"$v"}
 touch "$BUNKER_DIR/bin/coord-0.34.1$tail" && touch "$BUNKER_DIR/bin/coord-0.34.2$tail.tmp"
 out=$("$cfg/bunker/coord" guide changes 2>&1); rc=$?
-rc_is 0; has '^## 0\.34\.2$'; lacks '^## 0\.34\.1$'
+rc_is 0; has '^## 0\.34\.2$'; lacks '^## 0\.34\.1$'; lacks '^## Unreleased$'
+# With no earlier version known, the newest released section alone.
+mv "$BUNKER_DIR/bin/coord-0.34.1$tail" "$BUNKER_DIR/bin/coord-0.34.1$tail.away"
+out=$("$cfg/bunker/coord" guide changes 2>&1); rc=$?
+rc_is 0; has '^\(the version this computer ran before is not known'; has "^## $(sed -n 's/^## \([0-9][0-9.]*\)$/\1/p' "$f" | head -n 1 | sed 's/\./\\./g')\$"; lacks '^## Unreleased$'
+mv "$BUNKER_DIR/bin/coord-0.34.1$tail.away" "$BUNKER_DIR/bin/coord-0.34.1$tail"
 rm -f "$BUNKER_DIR/bin/coord-0.34.1$tail" "$BUNKER_DIR/bin/coord-0.34.2$tail.tmp"
 
 # In Claude Code, the plugin's own launcher points at the fixed ones only

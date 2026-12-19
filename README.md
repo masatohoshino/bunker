@@ -494,41 +494,21 @@ bash tests/run-tests.sh                           # coord, offline, against a st
 bash tests/launcher-tests.sh                      # coord's launcher, offline, against a stub release
 bash tests/lead-digest-tests.sh                   # lead-digest, offline, stub gh and claude
 bash tests/lead-commit-tests.sh                   # lead-commit, offline, real git on throwaway repositories
-bash tests/docs-tests.sh                          # README Install and the setup guides' headings
+bash tests/docs-tests.sh                          # README Install, the setup guides' headings, the tree's check
+bash tests/release-tests.sh                       # tools/release and tools/public-text-check, offline
 cd plugins/bunker && shellcheck skills/bunker-memory/scripts/coord skills/bunker/scripts/lead-digest \
   skills/bunker/scripts/lead-resume skills/bunker/scripts/lead-commit skills/bunker/scripts/lead-coord \
   hooks/session-start codex/setup codex/launcher claude/setup claude/launcher && cd ../..
-shellcheck tools/build-coord tools/snapshot tools/release-gate tests/run-tests.sh tests/launcher-tests.sh \
-  tests/lead-digest-tests.sh tests/lead-commit-tests.sh tests/docs-tests.sh tests/windows-smoke.sh \
-  tests/stub/gh tests/stub/sleep tests/stub/codex
+shellcheck tools/build-coord tools/check-tree tools/release tools/public-text-check tools/release-gate \
+  tests/run-tests.sh tests/launcher-tests.sh tests/lead-digest-tests.sh tests/lead-commit-tests.sh \
+  tests/docs-tests.sh tests/release-tests.sh tests/windows-smoke.sh tests/stub/gh tests/stub/sleep tests/stub/codex
 claude plugin validate . && claude plugin validate plugins/bunker
 ```
 
 The plugin is `plugins/bunker/`; the rest of the repository is its source,
-tests and docs. `GO` names the go command when it is not on `PATH`. To
-release version X, whose number the launcher's `VERSION` and the
-manifests already carry:
-
-1. Run `tools/build-coord`. It cross-compiles `coord` for Linux, macOS and
-   Windows on amd64 and arm64 into `dist/`, with `CGO_ENABLED=0`, writes
-   `dist/SHA256SUMS`, copies `LICENSE` and `THIRD_PARTY_NOTICES` beside
-   them, and writes the same sums into the plugin as `coord.sha256`,
-   with the Go it used. Commit that file, and attach these very binaries
-   in step 3: one built again with another Go has other bytes.
-2. Build the public tree on top of the public repository's main, and check
-   it: `tools/snapshot ../bunker-public HEAD
-   https://github.com/masatohoshino/bunker`, which refuses a tree whose
-   `coord.sha256` is not `dist/SHA256SUMS`, then `tools/release-gate`.
-3. Publish the release first: tag the new commit `vX`, push the tag
-   alone, and create the release `vX` on it with every file in `dist/`
-   attached:
-   `git -C ../bunker-public tag vX && git -C ../bunker-public push origin vX`, then
-   `gh release create vX dist/* --repo masatohoshino/bunker --title vX --verify-tag`.
-4. Push `../bunker-public` to main of masatohoshino/bunker last:
-   `git -C ../bunker-public push origin main`. An installed launcher of
-   version X downloads its binary from the release `vX`, and an agent that
-   reads the marketplace again when a session starts takes version X as
-   soon as main moves.
+tests and docs. `GO` names the go command when it is not on `PATH`. A
+pull request goes to the branch `next`, and `main` holds published
+releases only: [RELEASING.md](RELEASING.md) says how a release is made.
 
 See [AGENTS.md](AGENTS.md) for maintenance rules and [VISION.md](VISION.md) for
 scope.

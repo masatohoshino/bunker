@@ -1,0 +1,41 @@
+name: PR text
+
+# The text of a pull request (its title, body and the commits it adds)
+# passes tools/public-text-check, again whenever it is edited. A pull
+# request from another person's fork may write a bare #N, as "Fixes #12".
+# Its own workflow, so that an edit does not run (or skip) the checks of
+# ci.yml.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  text:
+    name: public text
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: public text
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          set --
+          [ "$FORK" != true ] || set -- --fork
+          # A merge commit's text is GitHub's ("Merge pull request #N ..."),
+          # with the title of a pull request that was checked itself.
+          { printf '%s\n\n%s\n\n' "$TITLE" "$BODY"; git log --no-merges --format=%B "$BASE..$HEAD"; } | tools/public-text-check "$@"

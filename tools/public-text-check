@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# public-text-check: checks a text before it goes to the public repository
+# (a pull request's title, body and commit messages, release notes, an
+# Issue, a comment) for what must stay private:
+#
+#   - another repository of the public repository's owner, as owner/name
+#     or its URL: it may be a private one, and its name is then private;
+#   - a path in a home folder (/home/x, /Users/x, C:\Users\x; not a
+#     placeholder as /home/<you> or /home/name, nor macOS's /Users/Shared):
+#     it shows a computer's layout and account name;
+#   - a bare #N, or Mission, Task or Issue N, in a code span or quotes
+#     too: on GitHub #N links an Issue of the public repository (a commit
+#     message is not Markdown), so a number from a private record points
+#     at someone else's Issue there; write one of the public repository as
+#     owner/name#N or its URL, and an example as #N. With --fork (a pull
+#     request from another person's fork, who keeps no record of ours), a
+#     bare #N passes, as in "Fixes #12";
+#   - a word of the private-words file, one word or phrase per line, named
+#     by PUBLIC_TEXT_WORDS, else ${XDG_CONFIG_HOME:-~/.config}/bunker/private-words
+#     when it exists: kept outside the repository, so it names nothing here.
+#
+#   tools/public-text-check [--fork] [FILE]...   reads standard input when no FILE
+#
+# Exit 0 when clean; 1 with one line per finding (where: what); 2 on a
+# usage error. The public repository is the launcher's RELEASE_REPO.
+# Bash 3.2, grep and sed.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(sed -n 's/^RELEASE_REPO=//p' "$root/plugins/bunker/skills/bunker-memory/scripts/coord")
+[ -n "$repo" ] || { echo 'public-text-check: no RELEASE_REPO line in the launcher' >&2; exit 2; }
+owner=${repo%%/*} name=${repo#*/}
+words=${PUBLIC_TEXT_WORDS:-${XDG_CONFIG_HOME:-$HOME/.config}/bunker/private-words}
+[ -n "${PUBLIC_TEXT_WORDS:-}" ] && [ ! -f "$words" ] && { echo "public-text-check: PUBLIC_TEXT_WORDS names $words, which is not a file" >&2; exit 2; }
+
+fork=''
+[ "${1:-}" != --fork ] || { fork=1 && shift; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+found=0
+say() { # where what
+  printf '%s: %s\n' "$1" "$2"
+  found=1
+}
+
+check() { # file label
+  local f=$1 at=$2 hit n r w
+  # Another repository of the owner: owner/name, the name ending at a
+  # character a repository name cannot hold.
+  while IFS= read -r hit; do
+    n=${hit%%:*} r=${hit##*/}
+    # A sentence's full stop, and .git, are not part of the name.
+    while [ "${r%.}" != "$r" ]; do r=${r%.}; done
+    r=${r%.git}
+    [ "$(printf '%s' "$r" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" ] ||
+      say "$at:$n" "names the repository $owner/$r; only $repo is public"
+  done < <(grep -noiE "(^|[^A-Za-z0-9_.-])$owner/[A-Za-z0-9._-]+" "$f" || :)
+  # shellcheck disable=SC2016 # $USER is a placeholder in the text
+  while IFS= read -r hit; do
+    say "$at:${hit%%:*}" "a path in a home folder (${hit#*:})"
+  done < <(grep -noE '(/home/|/Users/)[^/[:space:]`'"'"'")]+|[A-Za-z]:\\Users\\[^\\[:space:]]+' "$f" |
+    grep -vE ':(/home|/Users)/(x|you|user|name|USER|\$USER|<[^>]*>)[.,;:]*$|:/Users/Shared[.,;:]*$' || :)
+  [ -n "$fork" ] || while IFS= read -r hit; do
+    say "$at:${hit%%:*}" "a bare number (${hit#*:}): write an Issue of $repo as $repo#N"
+  done < <(grep -noE '(^|[^A-Za-z0-9_/&#-])#[0-9]+' "$f" | sed -E 's/:[^#]*#/:#/' || :)
+  while IFS= read -r hit; do
+    say "$at:${hit%%:*}" "a record's number (${hit#*:}): write an Issue of $repo as $repo#N"
+  done < <(grep -noiE '(^|[^A-Za-z])(missions?|tasks?|issues?|pull requests?) #?[0-9]+' "$f" | sed -E 's/:[^A-Za-z]*/:/' || :)
+  if [ -f "$words" ]; then
+    while IFS= read -r w || [ -n "$w" ]; do
+      case $w in '' | '#'*) continue ;; esac
+      while IFS= read -r n; do
+        say "$at:$n" "a private word ($w)"
+      done < <(grep -niF -- "$w" "$f" | cut -d: -f1 || :)
+    done <"$words"
+  fi
+}
+
+if [ $# = 0 ]; then
+  cat >"$tmp/stdin"
+  check "$tmp/stdin" '(stdin)'
+else
+  for f in "$@"; do
+    [ -f "$f" ] || { echo "public-text-check: $f is not a file" >&2; exit 2; }
+    check "$f" "$f"
+  done
+fi
+[ "$found" = 0 ] || exit 1

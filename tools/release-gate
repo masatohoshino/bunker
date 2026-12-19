@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# release-gate: installs one commit's public tree in each host the way a
+# release-gate: installs one commit's tree in each host the way a
 # person does, and checks what the installed copy gives, before a release.
 #
-#   tools/release-gate [--skip HOST]... [--claude CMD] [--codex CMD]
+#   tools/release-gate [--release] [--skip HOST]... [--claude CMD] [--codex CMD]
 #                      [--openclaw CMD] [--keep] [REF]
 #
-# For REF (default HEAD) it builds the public tree with tools/snapshot,
+# For REF (default HEAD) it checks the tree with tools/check-tree,
 # builds coord for this computer from it into each scratch bunker folder
-# (so no launcher downloads; when the tree carries coord.sha256 of its
-# version, as a release does, that coord must hash as it says), and serves the tree's one commit as a git
-# repository on 127.0.0.1; a scratch git configuration points
+# (so no launcher downloads; with --release, on a release's commit, that
+# coord must hash as the tree's coord.sha256 says), and serves
+# the tree as a git repository of one commit on 127.0.0.1; a scratch git configuration points
 # https://github.com/<owner>/ (the launcher's RELEASE_REPO) there and every
 # other GitHub URL at a closed port. Then, in a scratch configuration of
 # each host (claude, codex, openclaw; CMD is its command, default the one on
@@ -40,13 +40,14 @@ die() {
   exit 2
 }
 # shellcheck disable=SC2034 # cmd_<host> is read by eval
-hosts='claude codex openclaw' skip=' ' ref=HEAD keep='' cmd_claude=claude cmd_codex=codex cmd_openclaw=openclaw
+hosts='claude codex openclaw' skip=' ' ref=HEAD keep='' release='' cmd_claude=claude cmd_codex=codex cmd_openclaw=openclaw
 while [ $# -gt 0 ]; do
   case $1 in
     --skip) skip="$skip${2:?} " && shift ;;
     --claude | --codex | --openclaw) eval "cmd_${1#--}=\${2:?}" && shift ;;
     --keep) keep=1 ;;
-    -*) die "usage: tools/release-gate [--skip HOST]... [--claude CMD] [--codex CMD] [--openclaw CMD] [--keep] [REF]" ;;
+    --release) release=1 ;;
+    -*) die "usage: tools/release-gate [--release] [--skip HOST]... [--claude CMD] [--codex CMD] [--openclaw CMD] [--keep] [REF]" ;;
     *) ref=$1 ;;
   esac
   shift
@@ -64,10 +65,13 @@ finish() {
 }
 trap finish EXIT
 
-# The tree, and coord built from it.
-"$root/tools/snapshot" "$s/tree" "$ref" >"$s/snapshot.log" 2>&1 || { cat "$s/snapshot.log" >&2; die "tools/snapshot failed"; }
-tail -1 "$s/snapshot.log"
+# The tree, checked, as a repository of one commit, and coord built from it.
+commit=$(git -C "$root" rev-parse --verify -q "$ref^{commit}") || die "$ref is not a commit"
+"$root/tools/check-tree" "$commit" || die "tools/check-tree failed"
 tree=$s/tree plugin=$s/tree/plugins/bunker
+mkdir "$tree" && git -C "$root" archive --format=tar "$commit" | tar -x -C "$tree"
+git -C "$tree" init -q -b main && git -C "$tree" add -A
+git -C "$tree" -c user.name=release-gate -c user.email=release-gate@bunker.invalid -c core.autocrlf=false commit -q -m "bunker at ${commit:0:12}"
 launcher=skills/bunker-memory/scripts/coord
 version=$(sed -n 's/^VERSION=//p' "$plugin/$launcher")
 repo=$(sed -n 's/^RELEASE_REPO=//p' "$plugin/$launcher")
@@ -246,24 +250,26 @@ sums_match() {
   if command -v sha256sum >/dev/null; then have=$(sha256sum <"$3"); else have=$(shasum -a 256 <"$3"); fi
   have=${have%% *}
   [ -n "$want" ] && [ "$want" = "$have" ] && return
-  echo "$2: coord.sha256 says ${want:-nothing}, the coord built here with $("${GO:-go}" env GOVERSION) hashes to $have"
+  echo "$2: coord.sha256 says ${want:-nothing}, the coord built here with $(GOENV=off GOTOOLCHAIN=local "${GO:-go}" env GOVERSION) hashes to $have"
   return 1
 }
 
 previous=$(sed -n 's/^## \([0-9][0-9.]*\)$/\1/p' "$plugin/CHANGELOG.md" | grep -vx "$version" | head -1)
 summary=''
-# A tree that carries coord.sha256 of its version (a release) names the
-# bytes coord built here has: the build is reproducible, so a difference is
-# another source or another Go than the release's.
+# A release's tree (--release) names in coord.sha256 the bytes coord built
+# here has: the build is reproducible, so a difference is another source or
+# another Go than the release's. Elsewhere coord.sha256 is the last
+# release's, of another source.
 sums=$plugin/skills/bunker-memory/scripts/coord.sha256
-if [ -f "$sums" ] && [ "$(sed -n 1p "$sums")" = "# coord $version" ]; then
+if [ -n "$release" ]; then
+  [ -f "$sums" ] && [ "$(sed -n 1p "$sums")" = "# coord $version" ] || die "--release: the tree carries no coord.sha256 of $version"
   check "coord built here hashes as coord.sha256 says ($(sed -n 2p "$sums" | sed 's/^# //'))" \
     sums_match "$sums" "coord-${binary##*/coord-"$version"-}" "$binary"
   read -r pass fail <"$s/counts"
   summary="coord.sha256: $pass ok, $fail FAIL
 "
 else
-  echo "info the tree carries no coord.sha256 of $version; a release does"
+  echo "info coord.sha256 not compared: --release compares it on a release's commit"
 fi
 for h in $hosts; do
   case $skip in *" $h "*)

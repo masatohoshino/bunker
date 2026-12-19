@@ -960,7 +960,7 @@ func showItem(n string) {
 			if len(f.notes) > 0 {
 				tokenUser(false)
 			}
-			fmt.Printf("#%s  %s  %s\n%s%s--if-hash %s\n%s%s\n%s\n%s\n", n, st, it.title, deskLine(from, f.parent), claimLine(n, it.open && kind != "mission"), bodyHash(body), commentsLine(n, c), taskLines(it.key, n), noteLines(n, f), body)
+			fmt.Printf("#%s  %s  %s\n%s%s--if-hash %s\n%s%s\n%s\n%s\n", n, st, it.title, deskLine(from, f.parent), claimLine(n, it.open && kind != "mission"), bodyHash(body), commentsLine(n, c), taskLines(it.key, n), noteLines(strconv.FormatInt(num, 10), f), body)
 			return
 		}
 	}
@@ -1157,6 +1157,27 @@ func commentsLine(n string, c int) string {
 	return fmt.Sprintf("comments: %d (coord status %s lists them)", c, n)
 }
 
+// pageIssueRx finds a link to an Issue of a record on GitHub, as a page line
+// gives its source (coord guide page): https://github.com/OWNER/NAME/issues/N,
+// alone or with #issuecomment-ID; the number ends at a non-word character.
+var pageIssueRx = regexp.MustCompile(`https://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/issues/([0-9]+)\b`)
+
+// pageLineLinks says whether a page line links item n: as page-line writes
+// it on a local record, [#N](#N), or by its Issue's address in this record's
+// repository, the form a GitHub record's page uses. The repository is the
+// name given or, after a rename, the name GitHub gave (full).
+func pageLineLinks(l, n, full string) bool {
+	if strings.Contains(l, "[#"+n+"](") {
+		return true
+	}
+	for _, m := range pageIssueRx.FindAllStringSubmatch(l, -1) {
+		if m[2] == n && (asciiLower(m[1]) == asciiLower(repo) || asciiLower(m[1]) == asciiLower(full)) {
+			return true
+		}
+	}
+	return false
+}
+
 // noteLines are show's lines on the item's notes, so a reader answers from
 // show alone and needs no read of each note: the page's lines that link the
 // item, which hold over its notes; its decisions (the notes with
@@ -1170,8 +1191,9 @@ func noteLines(n string, f *fItem) string {
 	var page string
 	if cache.db.QueryRow(`select text from context_entry where path = ?`, pagePath).Scan(&page) == nil {
 		var ls []string
+		full, _ := repoFacts()
 		for _, l := range linesOf(page) {
-			if strings.HasPrefix(l, "- ") && strings.Contains(l, "[#"+n+"](") {
+			if strings.HasPrefix(l, "- ") && pageLineLinks(l, n, full) {
 				ls = append(ls, "  "+cutRunes(trimWS(l), previewRunes))
 			}
 		}

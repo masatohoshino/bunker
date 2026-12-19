@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- `coord show '#N'` prints the page's lines that come from the item on a
+  record on GitHub too. A page line there links its source by address,
+  `[note](https://github.com/OWNER/NAME/issues/12#issuecomment-345)`, as
+  `coord guide page` writes it, and `show` looked only for the `[#N](`
+  link that `page-line` writes on a local record, so it printed none of
+  them. Now a line also counts when it links
+  `https://github.com/OWNER/NAME/issues/N`, alone or with an anchor,
+  where OWNER/NAME is the name the record was read by or, after a
+  rename, the one GitHub gives (case ignored) and the number ends at
+  `N`. Another number, `/issues/Ndraft` and another repository's Issue
+  do not count. The `[#N](` link counts as before, whatever it points
+  to. A number written with leading zeros finds the same item.
+
 ## 0.42.0
 
 - `coord` stays fast as the record grows. An item's child count, the

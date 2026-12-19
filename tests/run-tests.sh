@@ -1379,6 +1379,34 @@ edit_issue 104 '.state = "open" | .labels = [{name: "⏳ waiting"}]'
 STUB_LABEL_IGNORE=1 run close 104 --repo example/coord-demo
 rc_is 1; has 'state label'
 
+# show '#N' prints the page's lines that link the item (on a local record,
+# [#N](#N), under page-line below). A record on GitHub links the item's
+# Issue by its address, with or without a note's anchor (coord guide page);
+# another number, one that runs on into a word, or another repository's
+# Issue is not the item. '#0101' is item 101; a record read by its old name
+# matches links by the name GitHub gives it.
+fresh show-page-lines
+mkdir -p "$STUB_DIR/files"
+rows='yes|- On a note. 2026-11-25 [note](https://github.com/example/coord-demo/issues/101#issuecomment-1001)
+yes|- On the Issue. 2026-11-25 [Issue](https://github.com/example/coord-demo/issues/101)
+yes|- Owner and name in other case. 2026-11-25 [note](https://github.com/Example/Coord-Demo/issues/101#issuecomment-1002)
+no|- Another number. 2026-11-25 [note](https://github.com/example/coord-demo/issues/1010#issuecomment-1003)
+no|- Another repository. 2026-11-25 [note](https://github.com/example/other/issues/101#issuecomment-1004)
+no|- A number running on. 2026-11-25 [draft](https://github.com/example/coord-demo/issues/101draft)'
+{ printf '# Bunker memory\n\n## Settings\n\n## Map\n\n## Preferences\n\n'; printf '%s\n' "$rows" | cut -d'|' -f2-; } >"$STUB_DIR/files/BUNKER.md"
+run show '#101' --repo example/coord-demo
+rc_is 0; has '^on the page \(BUNKER\.md\), which holds over an older note:$'
+while IFS='|' read -r shown line; do
+  if printf '%s\n' "$out" | grep -qxF -- "  $line"; then got=yes; else got=no; fi
+  if [ "$got" = "$shown" ]; then ok; else bad "page line shown: $got, want $shown: $line"; fi
+done <<EOF
+$rows
+EOF
+run show '#0101' --repo example/coord-demo
+has '^  - On a note\. '
+BUNKER_DB=$STUB_DIR/old.db STUB_OLD_NAME=example/old-demo run show '#101' --repo example/old-demo
+has '^  - On a note\. '
+
 # body-set --if-hash writes only over the body show '#N' printed the hash of;
 # a Mission's body-set needs it.
 fresh body-set-if-hash

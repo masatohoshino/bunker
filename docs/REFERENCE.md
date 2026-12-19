@@ -480,7 +480,7 @@ error from GitHub; a claim lives on GitHub), `claim not read (<why>)`,
 so an unread claim never reads as none; from its cache, a
 Mission's Tasks, closed ones too (`tasks: 12, 9 open`, open ones by
 number, then closed ones, the last changed first; past ten lines, the
-rest as numbers on one line), the lines of the page that link the Issue (`[#N](`), then previews of the Issue's decisions (the newest 20, oldest first, with the
+rest as numbers on one line), the lines of the page that link the Issue (`[#N](`, whatever it points to, or its address `https://github.com/OWNER/NAME/issues/N`, alone or with an anchor, where OWNER/NAME is the name given or the one GitHub gives, case ignored, and the number ends there), then previews of the Issue's decisions (the newest 20, oldest first, with the
 ids of older ones), of the note that set its current state and of its
 newest comment, each once, with its source marks, up to 600 characters
 of heading and text, cut on a line outside a code fence and followed by

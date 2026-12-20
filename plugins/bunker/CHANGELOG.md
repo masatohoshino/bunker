@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.42.1
 
 - `coord show '#N'` prints the page's lines that come from the item on a
   record on GitHub too. A page line there links its source by address,

@@ -1,6 +1,6 @@
 {
   "name": "bunker",
-  "version": "0.42.0",
+  "version": "0.42.1",
   "description": "One shared memory for your agents. They keep decisions, Missions and Tasks, and what each session found in one place: a file on this computer, or a private GitHub repository that your phone and other computers reach too. No server and no sign-up.",
   "author": {
     "name": "Masato Hoshino",

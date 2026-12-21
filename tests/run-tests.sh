@@ -191,6 +191,11 @@ BUNKER_DIR=$d STUB_NO_TOKEN=1 STUB_USER_FAIL=1 run doctor
 rc_is 2; has '^coord: gh is not signed in, and this machine keeps Bunker memory on GitHub .*: sign gh in \(gh auth login\); nothing written$'; lacks 'init --local'
 BUNKER_DIR=$d PATH=$nogh run doctor
 rc_is 2; has '^coord: gh is required for a record on GitHub .*, and this machine keeps Bunker memory there'; lacks 'init --local'
+# Through the find tool, such a machine keeps coord's own message: it has a
+# record, so the tool does not send the agent to set one up.
+out=$(printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"find","arguments":{"query":"zzzq"}}}' | BUNKER_DB='' BUNKER_DIR=$d STUB_NO_TOKEN=1 STUB_USER_FAIL=1 "$coord" mcp)
+t=$(printf '%s' "$out" | jq -r '.result.content[0].text')
+if printf '%s\n' "$t" | grep -q '^coord: gh is not signed in, and this machine keeps Bunker memory on GitHub ' && ! printf '%s' "$t" | grep -q 'bunker-maintenance'; then ok; else bad "mcp find with a record on GitHub and gh signed out: $t"; fi
 export BUNKER_DB="$STUB_DIR/local-new.db"
 PATH=$nogh run init --local
 rc_is 0
@@ -224,6 +229,11 @@ out=$({ printf '{"jsonrpc":"2.0","id":6,"method":"ping","params":{"x":"'; head -
 if [ "$(printf '%s\n' "$out" | jq -r '.error.message')" = 'a message over 1 MiB; the server stops' ]; then ok; else bad "mcp: an oversized message got no error: $out"; fi
 out=$(printf '%s\n' "$mcp_in" | BUNKER_DB="$STUB_DIR/missing-mcp.db" PATH=$nogh "$coord" mcp)
 if [ "$(printf '%s\n' "$out" | jq -c 'select(.id == 1) | .result | has("instructions")')" = false ]; then ok; else bad "mcp: a line with no record here"; fi
+# With no record here, find's failure sends the agent to the setup skill and
+# leaves signing in to the human: an agent reading coord's own message (sign
+# gh in, or init --local) started a sign-in or made a record without setup.
+t=$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.content[0].text')
+if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.isError')" = true ] && printf '%s' "$t" | grep -q 'load the bunker-maintenance skill' && printf '%s' "$t" | grep -q "Signing in to GitHub is the human's step" && ! printf '%s' "$t" | grep -q -e 'gh auth login' -e 'init --local'; then ok; else bad "mcp: find with no record here: $t"; fi
 # Where bunker is in Codex, doctor renders Codex's prompt (tests/stub/codex)
 # and says whether the MCP server's whole line is in it, or the server is
 # listed without its description (a Codex setting hides them); with no

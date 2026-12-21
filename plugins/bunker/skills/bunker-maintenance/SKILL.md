@@ -14,9 +14,8 @@ metadata:
 
 Bunker memory is a file on this machine or a private GitHub repository
 of Missions, Tasks, state labels and the page, `BUNKER.md`. This skill
-gives it its shape and keeps it there, through
-`coord doctor`: `{baseDir}` is this skill's directory, `<root>` the
-plugin's root `{baseDir}/../..`, and the helper
+keeps its shape through `coord doctor`: `{baseDir}` is this skill's
+directory, `<root>` the plugin's root `{baseDir}/../..`, and the helper
 `{baseDir}/../bunker-memory/scripts/coord`. Run it by that full path, each
 command alone, but in Codex by the `coord` path
 `~/.codex/rules/bunker.rules` names (`$CODEX_HOME` if set), unquoted, once
@@ -89,7 +88,7 @@ there is none or it has no `🎯 mission`:
    plain words: what the human does and where.
 6. **Host**: on Codex, follow `<root>/codex/bunker.rules` (after a
    write, say the check follows the restart); in Claude Code, `coord
-   guide claude-code`.
+   guide claude-code`; on OpenClaw, `coord guide openclaw-setup`.
 7. When doctor is all ok, say Bunker memory is ready, named as doctor's
    first line does: the repository or the file's full path. When it is
    not `<login>/bunker-memory`, say that every agent needs its name

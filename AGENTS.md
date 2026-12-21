@@ -191,8 +191,9 @@ is one of them, and a change to a picture goes through the maintainer.
 - `skills/bunker-maintenance/SKILL.md`: the skill that sets up, checks and
   repairs Bunker memory and the host's install, through `coord doctor`; it
   has no script of its own, and `references/` beside it holds the
-  steps for a record on one machine (set up, share, move to GitHub) and
-  for Claude Code's standing permission rules.
+  steps for a record on one machine (set up, share, move to GitHub), for
+  Claude Code's standing permission rules, and for the one line OpenClaw's
+  agent adds to its `AGENTS.md` on the human's yes.
 - `claude/setup` and `claude/launcher`: Claude Code's counterpart of
   `codex/`. On the human's yes, `claude/setup` writes the launcher as
   `coord`, `lead-coord` and `lead-digest` into the `bunker` folder of the

@@ -1248,14 +1248,24 @@ on without waiting for it. The
   computer's name), keeps it in its own memory and tells you. For a
   Bunker memory not called `bunker-memory`, add `Bunker memory is
   OWNER/NAME.` to the setup message; for another name for this place,
-  `Write as openclaw@NAME.` (Hermes takes the same lines.)
+  `Write as openclaw@NAME.` (Hermes takes the same lines.) Last, it asks
+  whether to add one line to its `AGENTS.md` that sends it to Bunker
+  memory: OpenClaw's Code Mode shows the agent no list of skills, so
+  without it the agent may answer about earlier work from its own memory.
+  It writes the line only on your yes.
+- The search tool (`find`, bunker's MCP server) gets only `HOME`,
+  `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the Gateway: it reads
+  the record in bunker's data folder under the Gateway's `HOME` and `gh`'s
+  login stored there. `BUNKER_DB`, `BUNKER_DIR`, `COORD_REPO` and
+  `GH_TOKEN` reach only `coord` run through exec.
 - A Gateway under its own OS account has its own record and data
   directory; to share a record on one machine, see [Several machines and
   accounts](setup/several-machines.md).
 - The lead skill (`bunker`) loads where `claude` or `openclaw` is found, on
   the host or a paired node, and runs each worker as a subagent in a
   managed worktree of a registered project. With an exec allowlist, allow
-  its two scripts too:
+  its two scripts too, in the `Install path` `openclaw plugins inspect
+  bunker` shows:
 
   ```sh
   openclaw approvals allowlist add "~/.openclaw/extensions/bunker/skills/bunker/scripts/lead-digest"

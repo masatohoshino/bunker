@@ -21,6 +21,12 @@ const recallLine = "Bunker memory holds the human's recorded decisions. Before y
 // alone, with no skill loaded, so the mark's rule rides with what it marks.
 const pawLine = "In your reply, end each sentence, line or heading that rests on these hits with 🐾 (U+1F43E), which marks what was read from Bunker memory.\n"
 
+// noRecordLine answers a find that failed where this machine keeps no
+// record. coord's own message there offers gh auth login, which an agent
+// reading it through this tool started by itself; setup is the skill's,
+// and signing in is the human's.
+const noRecordLine = "No Bunker memory is set up here yet. To set one up, load the bunker-maintenance skill and follow its setup. Signing in to GitHub is the human's step: do not start a sign-in yourself.\n"
+
 // recordHere says whether this machine keeps a record, as session-start
 // decides it: the file BUNKER_DB names, else a local record or a cache of
 // one on GitHub. It reads no record and reaches no network.
@@ -124,6 +130,8 @@ func cmdMCP() {
 			b := append(stderr.Bytes(), stdout.Bytes()...)
 			if ctx.Err() == context.DeadlineExceeded {
 				b = []byte("find did not finish in 20 seconds (a slow sync with GitHub, say); try again, or run coord find in a shell")
+			} else if err != nil && !recordHere() {
+				b = []byte(noRecordLine)
 			} else if err == nil && stdout.Len() > 0 && !strings.HasPrefix(stdout.String(), "nothing matches") {
 				b = append(b, pawLine...)
 			}

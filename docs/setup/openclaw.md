@@ -4,6 +4,8 @@
 
 ## What you need
 
+`git` on the Gateway's computer: the plugin installs from GitHub.
+
 Only for Bunker memory on GitHub: `gh`, signed in with `gh auth login`
 (https://cli.github.com/), where the Gateway's `PATH` finds it, such as
 `/usr/local/bin` or `/opt/homebrew/bin`.
@@ -16,24 +18,30 @@ Only for Bunker memory on GitHub: `gh`, signed in with `gh auth login`
    openclaw plugins install bunker --marketplace masatohoshino/bunker
    ```
 
-2. When it asks you to confirm the source and the skills it adds, read
-   them and confirm. Where you cannot answer, add `--force
-   --accept-capabilities` to the line once you have read them.
-3. Only if you use an exec allowlist, run this, with your
-   `OPENCLAW_STATE_DIR` instead of `~/.openclaw` if you set it:
+2. When it asks whether to install this plugin source from outside
+   ClawHub, read the source it names and answer `y`. Where you cannot
+   answer, add `--force --accept-capabilities` to the line once you have
+   read it.
+3. Only if you use an exec allowlist, run this, with the `Install path`
+   that `openclaw plugins inspect bunker` shows instead of
+   `~/.openclaw/extensions/bunker` if it differs:
 
    ```sh
    openclaw approvals allowlist add "~/.openclaw/extensions/bunker/skills/bunker-memory/scripts/coord"
    ```
 
-4. Send the agent:
+4. Start a new session with `/new`: the plugin's skills reach the next
+   session.
+5. Send the agent:
 
    ```text
-   Set up Bunker memory
+   /skill bunker-maintenance Set up Bunker memory
    ```
 
 ## Check
 
-It tells you which Bunker memory it uses and the name it writes as.
+It tells you which Bunker memory it uses and the name it writes as, then
+asks whether to add one line to its instructions so it looks there every
+time.
 
 Next: [2. Use](../../README.md#2-use) in the README.

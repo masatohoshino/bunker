@@ -124,6 +124,7 @@ var guideTopics = [][2]string{
 	{"local", "skills/bunker-maintenance/references/local.md"},
 	{"missions", "skills/bunker/references/missions.md"},
 	{"openclaw", "skills/bunker/references/openclaw.md"},
+	{"openclaw-setup", "skills/bunker-maintenance/references/openclaw-setup.md"},
 	{"page", "skills/bunker-memory/references/page.md"},
 	{"publish", "skills/bunker/references/publish.md"},
 	{"read", "skills/bunker-memory/references/read.md"},

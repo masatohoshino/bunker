@@ -179,7 +179,7 @@ bunker は、プラグインと記憶でできています。記憶の置き場�
 bunker には登録もサーバーも要らず、テレメトリを送らず、自分でモデルを呼ぶこともありません。あなたのコンピューターで取得し、書き込み、接続し、読み、動かすのは次のものだけです。
 
 - **取得する**：`coord` のプログラムを、版ごとに 1 回、このリポジトリの GitHub のリリースから取得し、リリースのチェックサムとプラグインが持つチェックサムで確かめて、bunker のデータフォルダ（Linux は `~/.local/share/bunker`、macOS は `~/Library/Application Support/bunker`、Windows は `%LOCALAPPDATA%\bunker`）の `bin/` に置きます。新しい版を取得するとき、そのコンピューターのどのエージェントも 14 日動かしていない版を消します。Codex では、この版のプログラムがまだないときに MCP サーバーが起動すると、別のプロセスで取得を始めます。そのプロセスはセッションが終わっても残り、5 分で終わらなければ止められます。Windows では、サーバーが先に取得します。
-- **書き込む**：そのフォルダに記憶を書きます。記憶そのものか、GitHub の記憶のキャッシュです。あなたが同意すれば、セットアップが bunker の許可ルールと、ルールが指すランチャーを書きます。Claude Code では設定フォルダの `bunker` フォルダと、ユーザー設定のランチャーごとのルール、Codex では Codex のホームの `rules/bunker.rules` と `bunker` フォルダです。
+- **書き込む**：そのフォルダに記憶を書きます。記憶そのものか、GitHub の記憶のキャッシュです。あなたが同意すれば、セットアップが bunker の許可ルールと、ルールが指すランチャーを書きます。Claude Code では設定フォルダの `bunker` フォルダと、ユーザー設定のランチャーごとのルール、Codex では Codex のホームの `rules/bunker.rules` と `bunker` フォルダです。OpenClaw では、あなたが同意すれば、セットアップがエージェントの `AGENTS.md` に、記憶を指す 1 行を足します。
 - **接続する**：GitHub の記憶とダウンロードのために、あなたとしてサインインした `gh` を通して GitHub に接続します（`gh` で取得できないときは、リリースの公開アドレスから `curl` で取得します）。lead が worker のコミットを push するときは、worker のチェックアウトの git のリモートに接続します。ほかには接続しません。Codex では、`GH_TOKEN` と `GITHUB_TOKEN` があれば、プラグインがそれを MCP サーバーに渡し、そこで `gh` が GitHub の記憶を読めるようにします。
 - **読む**：lead が動いているセッションを確かめるとき、このコンピューターのエージェントのセッション一覧（`claude agents --json`、`openclaw sessions`）を読みます。Claude Code では、会話の圧縮や再開のあと、セッションが lead かを知るために、フックが Claude Code から渡されたセッションの記録（transcript）を読みます。`coord` は、アカウントを見分けるためだけに、`gh auth token` で `gh` のトークンを読みます。これはネットワークに出ません。キャッシュには、トークンそのものではなく、塩を加えた SHA-256 の先頭 16 バイトを、そのトークンで読んだ GitHub のログイン名と並べて残します。トークンもハッシュも、どこにも送りません。
 - **動かす**：`coord doctor` は、Codex が記憶の最初の 1 行を表示するかを確かめるとき、`codex debug prompt-input` を動かします。モデルは呼びませんが、Codex に設定した MCP サーバーはすべて起動します。lead は worker の変更をコミットするとき、`lead-commit` を通して `git` を動かします。コミットするのは lead が名指したファイルだけで、push は lead が頼んだときだけです。
@@ -206,7 +206,7 @@ Task の作業をするのは、Claude Code、Codex、OpenClaw、Hermes です�
 - **Claude のデスクトップアプリ**：プラグインのページで **更新** を押します。古い版のまま表示されるときは、先にマーケットプレイスの **⋮** メニューで **Check for updates**（更新の確認）を選びます（[Claude Code の Issue 93825](https://github.com/anthropics/claude-code/issues/93825)）。
 - **ターミナルの Claude Code**：`claude plugin marketplace update bunker` と `claude plugin update bunker@bunker` を順に実行し、Claude Code を起動し直します。自動更新は [公式の手順](https://code.claude.com/docs/en/discover-plugins#keep-plugins-updated)（Keep plugins updated）でオンにできます。
 - **Codex**：デスクトップアプリは、起動し直すと更新します。ターミナルでは `codex plugin marketplace upgrade bunker` を実行し、Codex を起動し直します（[公式の手順](https://developers.openai.com/codex/plugins/build)）。
-- **OpenClaw**：Gateway のコンピューターで `openclaw plugins update bunker --accept-capabilities` を実行し、続けて `openclaw gateway restart` を実行します（[公式の手順](https://docs.openclaw.ai/cli/plugins/uninstall-and-update#update)）。このフラグは新しい版のスキルへの同意なので、先に [CHANGELOG](plugins/bunker/CHANGELOG.md) を読みます。
+- **OpenClaw**：Gateway のコンピューターで `openclaw gateway stop`、`openclaw plugins update bunker --accept-capabilities`、`openclaw gateway start` を順に実行します。更新には Gateway を止めておく必要があります（[公式の手順](https://docs.openclaw.ai/cli/plugins/uninstall-and-update#update)）。このフラグは新しい版のスキルへの同意なので、先に [CHANGELOG](plugins/bunker/CHANGELOG.md) を読みます。
 - **Hermes Agent**：Hermes に、`~/bunker` で `git pull` を実行してから Bunker の記憶を確かめるよう頼みます。0.41.0 へは一度だけ、代わりに次を送ります。
 
   ```text
@@ -224,7 +224,7 @@ Task の作業をするのは、Claude Code、Codex、OpenClaw、Hermes です�
 
 - **Claude Code**：bunker の許可ルールを削除するようエージェントに頼んでから、`claude plugin uninstall bunker@bunker` を実行します。プロジェクト用にインストールした場合は `--scope project` か `--scope local` を付けます。
 - **Codex**：`codex plugin remove bunker@bunker` を実行してから、Codex のホーム（`$CODEX_HOME`、既定では `~/.codex`）にある `rules/bunker.rules` と、ランチャーの入った `bunker` フォルダを削除します。
-- **OpenClaw**：`openclaw plugins uninstall bunker` を実行します。
+- **OpenClaw**：bunker の 1 行を指示から外すようエージェントに頼んでから、`openclaw plugins uninstall bunker` を実行します。exec の許可リストを使っている場合は、bunker のために実行した `openclaw approvals allowlist add` の行を、`add` を `remove` に替えてもう一度実行します。
 - **Hermes Agent**：`~/.hermes/config.yaml` の `skills.external_dirs` から `~/bunker/plugins/bunker/skills` を（ほかのフォルダは残したまま）外し、`~/bunker` を消すよう Hermes に頼みます。
 
 記憶は、bunker のデータフォルダのファイルか、GitHub のリポジトリとして残ります。詳しくは [Retire](docs/REFERENCE.md#retire)（英語）にあります。

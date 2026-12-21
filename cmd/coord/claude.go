@@ -174,6 +174,9 @@ func cmdGuide() {
 			if t == "claude-code" {
 				fmt.Print(claudeReach(root))
 			}
+			if t == "openclaw-setup" {
+				fmt.Print("\n```text\n" + openclawLine + "\n```\n")
+			}
 			guideActor()
 			exit(0)
 		}

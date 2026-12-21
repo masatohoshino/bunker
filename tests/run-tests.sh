@@ -7,7 +7,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 coord="$here/../plugins/bunker/skills/bunker-memory/scripts/coord"
 export PATH="$here/stub:$PATH"
-unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_PATCH_DROP STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
+unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_PATCH_DROP STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID OPENCLAW_SHELL
 work=$(mktemp -d)
 # The --shared-group tests need a folder every account can search through; a
 # temporary directory may sit in one only its owner can (macOS's does).
@@ -234,6 +234,24 @@ if [ "$(printf '%s\n' "$out" | jq -c 'select(.id == 1) | .result | has("instruct
 # gh in, or init --local) started a sign-in or made a record without setup.
 t=$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.content[0].text')
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.isError')" = true ] && printf '%s' "$t" | grep -q 'load the bunker-maintenance skill' && printf '%s' "$t" | grep -q "Signing in to GitHub is the human's step" && ! printf '%s' "$t" | grep -q -e 'gh auth login' -e 'init --local'; then ok; else bad "mcp: find with no record here: $t"; fi
+# Run through OpenClaw's exec tool (OPENCLAW_SHELL=exec, which starts in the
+# agent's workspace) where a record is here, doctor says whether the
+# workspace's AGENTS.md holds the line coord guide openclaw-setup ends with,
+# as an info row, so a human who said no is not asked at every check; the
+# line points to the bunker-memory skill. Outside OpenClaw, no such row.
+ocw="$work/openclaw-workspace"
+mkdir -p "$ocw"
+printf '# AGENTS\n' >"$ocw/AGENTS.md"
+out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
+has '^info OpenClaw: AGENTS.md here has no line .*coord guide openclaw-setup'; lacks 'for the human'
+out=$(cd "$ocw" && PATH=$nogh "$coord" doctor 2>&1); rc=$?
+lacks 'OpenClaw'
+run guide openclaw-setup
+ocl=$(printf '%s\n' "$out" | awk '/^```text$/ { f = 1; next } /^```$/ { f = 0 } f')
+if [ "$(printf '%s\n' "$ocl" | grep -c .)" = 1 ] && printf '%s' "$ocl" | grep -q 'load the bunker-memory skill'; then ok; else bad "guide openclaw-setup ends with no one line to the bunker-memory skill: $ocl"; fi
+printf '# AGENTS\n\n%s\n' "$ocl" >"$ocw/AGENTS.md"
+out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
+has '^ok   OpenClaw: AGENTS.md here sends the agent to Bunker memory$'
 # Where bunker is in Codex, doctor renders Codex's prompt (tests/stub/codex)
 # and says whether the MCP server's whole line is in it, or the server is
 # listed without its description (a Codex setting hides them); with no

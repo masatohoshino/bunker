@@ -6,7 +6,11 @@
   agent's `AGENTS.md` that sends it to Bunker memory, and adds it only on
   your yes: OpenClaw's Code Mode shows the agent no list of skills, so
   without it a question about earlier work was answered from the agent's
-  own memory. `coord guide openclaw-setup` holds the step and the line.
+  own memory. `coord guide openclaw-setup` holds the step and ends with
+  the line. `coord doctor`, run through OpenClaw's exec tool, says in an
+  `OpenClaw` row whether the workspace's `AGENTS.md` holds it: `ok`, or
+  `info` naming that guide, so a human who said no is not asked again at
+  each check.
 - The OpenClaw guide sends `/skill bunker-maintenance Set up Bunker
   memory` in a new session, OpenClaw's own way to call a skill by name,
   since the plain sentence did not reach the skill. It also names `git`,

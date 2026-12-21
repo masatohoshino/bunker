@@ -88,7 +88,7 @@ there is none or it has no `🎯 mission`:
    plain words: what the human does and where.
 6. **Host**: on Codex, follow `<root>/codex/bunker.rules` (after a
    write, say the check follows the restart); in Claude Code, `coord
-   guide claude-code`; on OpenClaw, `coord guide openclaw-setup`.
+   guide claude-code`.
 7. When doctor is all ok, say Bunker memory is ready, named as doctor's
    first line does: the repository or the file's full path. When it is
    not `<login>/bunker-memory`, say that every agent needs its name
@@ -97,7 +97,8 @@ there is none or it has no `🎯 mission`:
    cell for one (OPERATE §9). On a host other than Claude Code and Codex,
    with none, settle it yourself as your product's name, lowercase, one
    word, `@` that cell (`openclaw@assist`); keep it in your host's memory,
-   and report it; the human may name another cell.
+   and report it; the human may name another cell. Last, on OpenClaw,
+   `coord guide openclaw-setup`.
 
 ## A record on this machine only
 

@@ -37,8 +37,8 @@ of its own. On your computer it does only this:
 - **Writes** the memory in that folder: the memory itself, or a cache of
   the one on GitHub. On your yes, setup writes bunker's permission rules
   and the launchers they name into Claude Code's or Codex's
-  configuration, and in OpenClaw one line pointing to the memory into the
-  agent's `AGENTS.md`.
+  configuration. In OpenClaw, when you ask, the agent adds one line
+  pointing to the memory to its `AGENTS.md`.
 - **Reaches** GitHub, through `gh` signed in as you, for a memory on
   GitHub and the download (with `curl` from the release's public address
   when `gh` cannot), and the git remote of a worker's checkout when a lead

@@ -74,10 +74,8 @@ there is none or it has no `🎯 mission`:
    --add-mission-label` once (it creates only that label), then start
    setup again.
 4. **Fix**: when doctor has `fix` rows, run `coord doctor --repo
-   OWNER/NAME --fix` once, without asking, then `coord doctor --repo
-   OWNER/NAME` again.
-   **`--fix` runs at most once per setup**: whatever is left is the
-   human's.
+   OWNER/NAME --fix` once per setup, without asking, then `coord doctor
+   --repo OWNER/NAME` again; what is left is the human's.
 5. **Report** in one line what this setup created or added (the
    repository, labels, the page, `connector.md`, the Codex rules, also
    those written before a restart) and how to undo it: the human deletes
@@ -97,13 +95,13 @@ there is none or it has no `🎯 mission`:
    cell for one (OPERATE §9). On a host other than Claude Code and Codex,
    with none, settle it yourself as your product's name, lowercase, one
    word, `@` that cell (`openclaw@assist`); keep it in your host's memory,
-   and report it; the human may name another cell. Last, on OpenClaw,
-   `coord guide openclaw-setup`.
+   and report it; the human may name another cell.
 
-## A record on this machine only
+## Other requests
 
-To share it with a group or move it to GitHub, or when doctor names a
-local record, run `coord guide local` first.
+To share a record on this machine only or move it to GitHub, or when
+doctor names one, run `coord guide local` first; to add or remove Bunker
+memory's line in OpenClaw's `AGENTS.md`, `coord guide openclaw-setup`.
 
 ## Check
 

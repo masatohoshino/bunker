@@ -1248,11 +1248,11 @@ on without waiting for it. The
   computer's name), keeps it in its own memory and tells you. For a
   Bunker memory not called `bunker-memory`, add `Bunker memory is
   OWNER/NAME.` to the setup message; for another name for this place,
-  `Write as openclaw@NAME.` (Hermes takes the same lines.) Last, it asks
-  whether to add one line to its `AGENTS.md` that sends it to Bunker
-  memory: OpenClaw's Code Mode shows the agent no list of skills, so
-  without it the agent may answer about earlier work from its own memory.
-  It writes the line only on your yes.
+  `Write as openclaw@NAME.` (Hermes takes the same lines.) The guide's
+  last step asks the agent to add one line to its `AGENTS.md` that sends
+  it to Bunker memory: OpenClaw's Code Mode shows the agent no list of
+  skills, so without it the agent may answer about earlier work from its
+  own memory. The agent writes the line only when you ask.
 - The search tool (`find`, bunker's MCP server) gets only `HOME`,
   `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the Gateway: it reads
   the record in bunker's data folder under the Gateway's `HOME` and `gh`'s

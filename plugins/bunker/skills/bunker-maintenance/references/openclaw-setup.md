@@ -8,15 +8,14 @@ workspace, which OpenClaw loads at the start of every session, points it
 there. `coord doctor`, run there, has an `OpenClaw` row: `ok` when that
 file holds the line.
 
-When setup says Bunker memory is ready (setup step 7) and that row is not
-`ok`, end the report with one question in the human's language: may you
-add this one line to your `AGENTS.md`, so that you look in Bunker memory
-every time? Show the line as it is.
+The human asks for it: the OpenClaw guide's last step sends you a request
+to add the line.
 
-- Add it only after the human's yes, at the end of that file, unchanged,
-  and then say it is there and that they can ask you to take it out.
-- On a no, or no answer, write nothing, and do not ask again in this
-  session.
+- On that request, add it at the end of that file, unchanged, unless it
+  is there already; then say it is there and that they can ask you to
+  take it out.
+- Without that request, do not add it and do not offer it: write
+  nothing into that file.
 - Write nothing else into that file: the line only points to Bunker
   memory.
 - When the human asks you to take it out, or before bunker is removed,

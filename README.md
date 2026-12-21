@@ -278,8 +278,8 @@ of its own. On your computer it fetches, writes, reaches, reads and runs only th
   and the launchers they name: in Claude Code, the `bunker` folder in its
   configuration folder and a rule for each launcher in your user
   settings; in Codex, `rules/bunker.rules` and the `bunker` folder in
-  Codex's home. In OpenClaw, on your yes, setup adds one line to the
-  agent's `AGENTS.md` that points it to the memory.
+  Codex's home. In OpenClaw, when you ask (its guide's last step), the
+  agent adds one line to its `AGENTS.md` that points it to the memory.
 - **Reaches** GitHub, through `gh` signed in as you, for a memory on
   GitHub and the download (with `curl` from the release's public address
   when `gh` cannot), and the git remote of a worker's checkout when a

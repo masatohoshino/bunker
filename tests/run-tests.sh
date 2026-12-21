@@ -237,13 +237,14 @@ if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.isError')" = tr
 # Run through OpenClaw's exec tool (OPENCLAW_SHELL=exec, which starts in the
 # agent's workspace) where a record is here, doctor says whether the
 # workspace's AGENTS.md holds the line coord guide openclaw-setup ends with,
-# as an info row, so a human who said no is not asked at every check; the
-# line points to the bunker-memory skill. Outside OpenClaw, no such row.
+# as an info row that leaves adding it to the human's request (an agent that
+# offered it unasked once added it after a no); the line points to the
+# bunker-memory skill. Outside OpenClaw, no such row.
 ocw="$work/openclaw-workspace"
 mkdir -p "$ocw"
 printf '# AGENTS\n' >"$ocw/AGENTS.md"
 out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
-has '^info OpenClaw: AGENTS.md here has no line .*coord guide openclaw-setup'; lacks 'for the human'
+has '^info OpenClaw: AGENTS.md here has no line .*only when the human asks .*coord guide openclaw-setup'; lacks 'at the end of setup'
 out=$(cd "$ocw" && PATH=$nogh "$coord" doctor 2>&1); rc=$?
 lacks 'OpenClaw'
 run guide openclaw-setup

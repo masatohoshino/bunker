@@ -38,10 +38,15 @@ Only for Bunker memory on GitHub: `gh`, signed in with `gh auth login`
    /skill bunker-maintenance Set up Bunker memory
    ```
 
+6. So that the agent looks in Bunker memory in every session, send it:
+
+   ```text
+   /skill bunker-maintenance Add Bunker memory's line to your AGENTS.md
+   ```
+
 ## Check
 
-It tells you which Bunker memory it uses and the name it writes as, then
-asks whether to add one line to its instructions so it looks there every
-time.
+After step 5 it tells you which Bunker memory it uses and the name it
+writes as; after step 6, that the line is in its `AGENTS.md`.
 
 Next: [2. Use](../../README.md#2-use) in the README.

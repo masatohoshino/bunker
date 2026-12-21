@@ -246,10 +246,10 @@ const openclawLine = "Bunker memory holds the human's recorded work and decision
 
 // openclawLineRow is doctor's row on that line, run through OpenClaw's exec
 // tool (which sets OPENCLAW_SHELL=exec, and starts in the agent's
-// workspace) where this machine keeps a record: an agent ending setup
-// skipped the guide's step that the skill names last, but reads doctor's
-// rows. It is info, not ask: a human who said no is not asked at every
-// check.
+// workspace) where this machine keeps a record. The line is added only
+// when the human asks (the OpenClaw guide's last step): an agent asking at
+// the end of setup asked in half the runs, and once added it after a no.
+// So the row is info, not ask, and tells the agent not to add it unasked.
 func openclawLineRow() {
 	if os.Getenv("OPENCLAW_SHELL") != "exec" || !recordHere() {
 		return
@@ -258,7 +258,7 @@ func openclawLineRow() {
 		row("ok", "OpenClaw: AGENTS.md here sends the agent to Bunker memory")
 		return
 	}
-	row("info", "OpenClaw: AGENTS.md here has no line that sends the agent to Bunker memory: at the end of setup, follow coord guide openclaw-setup, which asks the human about one")
+	row("info", "OpenClaw: AGENTS.md here has no line that sends the agent to Bunker memory; add it only when the human asks (coord guide openclaw-setup)")
 }
 
 // doctorSandbox stops doctor before its first write or row, and a gh call

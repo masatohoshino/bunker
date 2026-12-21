@@ -30,8 +30,14 @@ Bunker の記憶を GitHub に置く場合だけ：`gh`（<https://cli.github.co
    /skill bunker-maintenance Bunker の記憶をセットアップして
    ```
 
+6. 毎回のセッションで Bunker の記憶を見るように、エージェントに次のように送ります。
+
+   ```text
+   /skill bunker-maintenance Bunker の記憶の 1 行を AGENTS.md に足して
+   ```
+
 ## 確かめる
 
-エージェントが、使う Bunker の記憶と、書き込むときの名前を伝えます。続けて、毎回そこを見るように、自分の指示に 1 行足すかを聞きます。
+手順 5 のあと、エージェントが、使う Bunker の記憶と、書き込むときの名前を伝えます。手順 6 のあと、`AGENTS.md` にその 1 行を足したと伝えます。
 
 次は、README の [2. 使い方](../../README.ja.md#2-使い方) に進みます。

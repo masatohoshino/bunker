@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.43.0
 
 - In OpenClaw, the guide's last step has you ask the agent to add one
   line to its `AGENTS.md` that sends it to Bunker memory, and it adds the

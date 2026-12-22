@@ -6,30 +6,30 @@ your first such write in a session.
 
 ## Post a note
 
-A note is a log entry with no Run semantics: `coord note <issue> --body
-'<text>' [--key "<heading>"] [--decided-by "<who, how>"]`, in the human's
-language. A body of more than one line goes as one `--body-line '<line>'`
-per line (an empty line as `--body-line ''`), one line as `--body
-'<text>'`. Each is in single quotes, which keep `$`,
-`$(…)`, backquotes and `"` as written; write each `'` in it as `'\''`. A
-body that begins with `-` is still the body. Claude Code asks for any
-command over 10,000 characters, so a very long body goes in more than one
-note. Only a body over 8000 characters, which `coord` refuses inline, goes
-in a file you write in the working directory, as `--body-file F` (in
-Claude Code, by the skill's own `coord`, not bunker's launchers); remove
-it once the write succeeded (Claude Code asks), never before. A text that
+A note is a log entry, not a Run: `coord note <issue> --body '<text>'
+[--key "<heading>"] [--decided-by "human, <how>"]`. The human's decision
+opens the body in their own words, quoted as given (no secret), then
+says what they picked; never write as decided what they did not say. A
+body of more than one line goes as one `--body-line '<line>'` per line
+(an empty line as `--body-line ''`). Each is in single quotes, which
+keep `$`, `$(…)`, backquotes and `"` as written; write each `'` in it as
+`'\''`. A body that begins with `-` is still the body. Claude Code asks
+for any command over 10,000 characters, so a longer body takes several
+notes. Only a body over 8000 characters, which `coord` refuses inline,
+goes in a file you write in the working directory, as `--body-file F`
+(in Claude Code, by the skill's own `coord`, not bunker's launchers);
+remove it once the write succeeded (Claude Code asks). A text that
 speaks of a file you made or looked at holds it, with `--file` (`coord
 guide files`). A time `coord` printed goes into a note or `--decided-by`
 with its offset and without its age (`2026-12-16 02:03 +09:00`, not `1
-min ago`), which holds only when it is printed.
+min ago`).
 
 `coord` writes each comment's first line, the marker (`coord:v1` in an
 HTML comment, OPERATE §9; never quote one in a body), and the `Actor:`
-line (from `--actor` or `COORD_ACTOR`). With `--key`, the note gets that
-`## ` heading, and nothing is posted when the Issue's latest comment has
-that heading and body, so a rerun or a replayed turn leaves one comment.
-The same heading with another body exits 3 without posting: choose a
-heading that says what is new.
+line. With `--key`, the note gets that `## ` heading, and nothing is
+posted when the Issue's latest comment has that heading and body, so a
+rerun leaves one comment. The same heading with another body exits 3
+without posting: choose a heading that says what is new or was decided.
 
 ## Set a state or close
 

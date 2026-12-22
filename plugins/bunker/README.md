@@ -2,8 +2,8 @@
 
 The bunker plugin as an agent installs it: three Agent Skills
 (`bunker-memory`, `bunker`, `bunker-maintenance`), the launcher of the
-`coord` helper, Claude Code's SessionStart hook, Codex's MCP server and
-the setup scripts for each host's permission rules. In Claude Code, type
+`coord` helper, Claude Code's SessionStart hook, the MCP server Codex and
+OpenClaw start and the setup scripts for each host's permission rules. In Claude Code, type
 these two lines, one at a time, to install it:
 
 ```text
@@ -21,8 +21,8 @@ bunker needs no sign-up or server, sends no telemetry and calls no model
 of its own. On your computer it does only this:
 
 - **Runs**: the hook at the start of each Claude Code session, the MCP
-  server `coord mcp` with each Codex session, `coord` when an agent reads
-  or writes the memory, `codex debug prompt-input` when `coord doctor`
+  server `coord mcp` with each Codex session and in OpenClaw for its
+  search tool, `coord` when an agent reads or writes the memory, `codex debug prompt-input` when `coord doctor`
   checks Codex, and `git` when a lead commits a worker's change with
   `lead-commit`, which commits only the files the lead names and pushes
   only when the lead asks.

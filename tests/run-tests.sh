@@ -241,11 +241,12 @@ if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.isError')" = tr
 # as an info row that leaves adding it to the human's request (an agent that
 # offered it unasked once added it after a no). The line names the MCP
 # server's search tool as OpenClaw shows it, <server>__<tool>, before
-# OpenClaw's own memory_search, and the bunker-memory skill. Outside
-# OpenClaw, no such row.
+# OpenClaw's own memory_search, and the bunker-memory skill. Words on
+# bunker in the file are not that line. Outside OpenClaw, no such row.
 ocw="$work/openclaw-workspace"
 mkdir -p "$ocw"
-printf '# AGENTS\n' >"$ocw/AGENTS.md"
+# shellcheck disable=SC2016 # the backticks are Markdown, not a substitution
+printf '# AGENTS\n\nBunker memory: try `bunker__find`, or load the bunker-memory skill.\n' >"$ocw/AGENTS.md"
 out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
 has '^info OpenClaw: AGENTS.md here has no line .*only when the human asks .*coord guide openclaw-setup'; lacks 'at the end of setup'
 out=$(cd "$ocw" && PATH=$nogh "$coord" doctor 2>&1); rc=$?

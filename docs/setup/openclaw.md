@@ -18,10 +18,11 @@ Only for Bunker memory on GitHub: `gh`, signed in with `gh auth login`
    openclaw plugins install bunker --marketplace masatohoshino/bunker
    ```
 
-2. When it asks whether to install this plugin source from outside
-   ClawHub, read the source it names and answer `y`. Where you cannot
-   answer, add `--force --accept-capabilities` to the line once you have
-   read it.
+2. It asks whether to install this plugin source from outside ClawHub,
+   and may then ask whether to accept the plugin's capabilities. Read the
+   source it names and what the plugin adds (its skills, hook and MCP
+   server), and answer `y` to each. Where you cannot answer, add
+   `--force --accept-capabilities` to the line once you have read both.
 3. Only if you use an exec allowlist, run this, with the `Install path`
    that `openclaw plugins inspect bunker` shows instead of
    `~/.openclaw/extensions/bunker` if it differs:

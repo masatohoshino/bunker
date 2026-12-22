@@ -22,7 +22,9 @@
    `Bunker memory is OWNER/NAME.` to the message that sets it up instead.
 3. Follow its agent's guide there, with `gh` signed in to your own GitHub
    account (`gh auth login`), but where it says to type
-   `Set up Bunker memory`, type `Set up Bunker memory on GitHub`. It finds
+   `Set up Bunker memory`, type `Set up Bunker memory on GitHub`. On
+   OpenClaw, put `/skill bunker-maintenance` before each request on this
+   page, as its guide does. It finds
    the Bunker memory you have and creates nothing: check that its report
    names yours (`OWNER/bunker-memory`). If it says it made Bunker memory,
    on GitHub or on this computer, it did not find yours: run

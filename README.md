@@ -256,6 +256,7 @@ The plugin holds:
   gives the session one line on when to look in the memory, and one
   tool, `find`, which searches the memory and sends nothing. `coord
   doctor` says whether the Codex CLI on this computer renders the line.
+  OpenClaw starts the same server for its agent to use `find`.
 - **`coord`**: the only part that reads and writes the memory, one binary
   written in Go. The first time it runs, it downloads its program from
   this repository's release and checks the release's checksums.

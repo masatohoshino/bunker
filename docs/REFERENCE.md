@@ -339,8 +339,8 @@ or result and optional for a note.
 ## Helper
 
 Besides its three skills and the hook, the plugin has only this helper,
-which is also its one MCP server in Codex (`coord mcp`, below). It has
-no commands or subagents.
+which is also its one MCP server in Codex and OpenClaw (`coord mcp`,
+below). It has no commands or subagents.
 
 `plugins/bunker/skills/bunker-memory/scripts/coord` is the helper the skills reach the
 record through, and the only one for a local record; it needs no clone.
@@ -1569,7 +1569,10 @@ the plugin the way your agent uninstalls plugins (`claude plugin uninstall
 bunker@bunker`, `codex plugin remove bunker@bunker`, `openclaw plugins
 uninstall bunker`). On Codex, also
 delete `rules/bunker.rules` and `bunker` in Codex's home (`$CODEX_HOME`, by
-default `~/.codex`). bunker's data directory holds the downloaded `coord`
+default `~/.codex`). On OpenClaw, first ask your agent to take bunker's
+line out of its `AGENTS.md`, and run each `openclaw approvals allowlist
+add` line you ran for bunker again with `remove` in place of `add`.
+bunker's data directory holds the downloaded `coord`
 binaries and the cache; it also holds a record kept on this machine, so
 deleting it deletes that record.
 

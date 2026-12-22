@@ -15,7 +15,7 @@
 - The OpenClaw guide sends `/skill bunker-maintenance Set up Bunker
   memory` in a new session, OpenClaw's own way to call a skill by name,
   since the plain sentence did not reach the skill. It also names `git`,
-  the question the install asks, and the `Install path` to allow. The
+  the questions the install asks, and the `Install path` to allow. The
   README updates OpenClaw with the Gateway stopped, as OpenClaw requires,
   and removes the agent's line and the allowlist entries with the plugin.
 - The search tool (`find`, bunker's MCP server), where this machine keeps

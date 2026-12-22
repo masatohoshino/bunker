@@ -16,7 +16,7 @@ Bunker の記憶を GitHub に置く場合だけ：`gh`（<https://cli.github.co
    openclaw plugins install bunker --marketplace masatohoshino/bunker
    ```
 
-2. ClawHub の外にあるこのプラグインのソースをインストールするか聞かれたら、示されたソースを確かめてから `y` と答えます。答えられない環境では、ソースを確かめたうえで、この行に `--force --accept-capabilities` を付けます。
+2. ClawHub の外にあるこのプラグインのソースをインストールするか聞かれます。続けて、プラグインの機能（capabilities）を受け入れるか聞かれることがあります。示されたソースと、プラグインが足すもの（スキル、フック、MCP サーバー）を読んでから、それぞれに `y` と答えます。答えられない環境では、両方を読んだうえで、この行に `--force --accept-capabilities` を付けます。
 3. exec の許可リストを使っている場合だけ、次を実行します。`openclaw plugins inspect bunker` が示す `Install path` が `~/.openclaw/extensions/bunker` と違う場合は、その場所に書き換えます。
 
    ```sh

@@ -5,7 +5,7 @@
 - In OpenClaw, the guide's last step has you ask the agent to add one
   line to its `AGENTS.md` that sends it to Bunker memory, and it adds the
   line only then: OpenClaw's Code Mode shows the agent no list of skills,
-  so without it a question about earlier work was answered from the
+  so without it a question about earlier work could be answered from the
   agent's own memory. The line names the search tool `bunker__find`,
   ahead of OpenClaw's `memory_search`. `coord guide openclaw-setup` holds
   the step and ends with the line. `coord doctor`, run through OpenClaw's

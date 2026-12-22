@@ -4,6 +4,7 @@
 #
 #   tools/release-gate [--release] [--skip HOST]... [--claude CMD] [--codex CMD]
 #                      [--openclaw CMD] [--keep] [REF]
+#   tools/release-gate --guide [--openclaw CMD] [--keep] [REF]
 #
 # For REF (default HEAD) it checks the tree with tools/check-tree,
 # builds coord for this computer from it into each scratch bunker folder
@@ -24,13 +25,26 @@
 # stub gh) the copy's connector.md; coord mcp, started as mcp.json says,
 # answers initialize with its line and tools/list with the one tool find.
 #
+# With --guide it checks instead that OpenClaw's guide is true of the OpenClaw
+# people install today: npm's latest goes into the scratch folder (or CMD is
+# used), a Gateway of its own runs there on a free port, and the lines REF's
+# docs/setup/openclaw.md gives are read from it and run in order, at a
+# terminal that answers y; then the lines under the README's Update and
+# Remove; then the install again without a terminal, with the flags the
+# guide names. A line that fails or does not do what the text says, a
+# question the text does not name and one this script does not know each
+# fail. What needs a model (/new and the messages to the agent) is skipped
+# and listed, and the lines that stop and start the Gateway act on the one
+# started here, never on this account's service.
+#
 # No real gh, curl or ssh runs (stubs that fail stand first on PATH), no
 # model is called, and nothing outside the scratch folder is written but
 # Go's build cache. One line per check, a summary per host, exit 1 on any
 # failure; a host whose command is not found fails unless --skip names it.
 # --keep keeps the scratch folder and says where.
 #
-# git, jq, python3 and openssl (the git server) and GO as for tools/build-coord. Bash 3.2.
+# git, jq, python3 and openssl (the git server) and GO as for tools/build-coord;
+# for --guide npm and a Node that OpenClaw takes, and no GO. Bash 3.2.
 # shellcheck disable=SC2329 # check runs the functions below by name
 set -euo pipefail
 
@@ -40,24 +54,52 @@ die() {
   exit 2
 }
 # shellcheck disable=SC2034 # cmd_<host> is read by eval
-hosts='claude codex openclaw' skip=' ' ref=HEAD keep='' release='' cmd_claude=claude cmd_codex=codex cmd_openclaw=openclaw
+hosts='claude codex openclaw' skip=' ' ref=HEAD keep='' release='' guide='' cmd_claude=claude cmd_codex=codex cmd_openclaw=openclaw
 while [ $# -gt 0 ]; do
   case $1 in
     --skip) skip="$skip${2:?} " && shift ;;
     --claude | --codex | --openclaw) eval "cmd_${1#--}=\${2:?}" && shift ;;
     --keep) keep=1 ;;
     --release) release=1 ;;
-    -*) die "usage: tools/release-gate [--release] [--skip HOST]... [--claude CMD] [--codex CMD] [--openclaw CMD] [--keep] [REF]" ;;
+    --guide) guide=1 ;;
+    -*) die "usage: tools/release-gate [--release] [--skip HOST]... [--claude CMD] [--codex CMD] [--openclaw CMD] [--keep] [REF], or tools/release-gate --guide [--openclaw CMD] [--keep] [REF]" ;;
     *) ref=$1 ;;
   esac
   shift
 done
+if [ -n "$guide" ]; then
+  [ -z "$release" ] && [ "$skip" = ' ' ] || die "--guide runs alone, without --release and --skip"
+  hosts=guide cmd_guide=$cmd_openclaw
+fi
 
 umask 022
 s=$(mktemp -d)
 s=$(cd "$s" && pwd -P)
 server=''
+# gateway_down: stops the Gateway --guide started, with the processes it
+# started (it leads a process group of its own).
+gateway_down() {
+  local p i
+  p=$(cat "$s/gateway.pid" 2>/dev/null) || return 0
+  kill -TERM "-$p" 2>/dev/null || :
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    kill -0 "-$p" 2>/dev/null || break
+    [ "$i" -lt 30 ] || kill -KILL "-$p" 2>/dev/null || :
+    sleep 0.5
+  done
+  rm -f "$s/gateway.pid"
+}
+# end_tree PID: ends a process and what it started, parents first.
+end_tree() {
+  local c
+  c=$(ps -A -o pid= -o ppid= | awk -v p="$1" '$2 == p { print $1 }')
+  kill -TERM "$1" 2>/dev/null || :
+  for c in $c; do end_tree "$c"; done
+}
 finish() {
+  # Stopped on the way, the checks of --guide would go on without this shell.
+  [ ! -s "$s/checks.pid" ] || end_tree "$(cat "$s/checks.pid")"
+  gateway_down
   # Reaped here, bash 3.2 does not report the killed server with its whole
   # command text after the summary.
   [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; } || :
@@ -75,8 +117,15 @@ git -C "$tree" -c user.name=release-gate -c user.email=release-gate@bunker.inval
 launcher=skills/bunker-memory/scripts/coord
 version=$(sed -n 's/^VERSION=//p' "$plugin/$launcher")
 repo=$(sed -n 's/^RELEASE_REPO=//p' "$plugin/$launcher")
-BUNKER_DIR=$s/build "$tree/tools/build-coord" --install || die "cannot build coord"
-binary=$(ls "$s"/build/bin/coord-"$version"-*)
+if [ -z "$guide" ]; then
+  BUNKER_DIR=$s/build "$tree/tools/build-coord" --install || die "cannot build coord"
+  binary=$(ls "$s"/build/bin/coord-"$version"-*)
+elif [ "$cmd_guide" = openclaw ]; then
+  # No npmrc of the person's is read, and nothing of theirs is written.
+  npm install --prefix "$s/npm" --cache "$s/npm-cache" --userconfig "$s/npmrc" --engine-strict --no-audit --no-fund \
+    openclaw@latest >"$s/npm.log" 2>&1 || die "cannot install openclaw@latest: $(tail -5 "$s/npm.log")"
+  cmd_guide=$s/npm/node_modules/.bin/openclaw
+fi
 
 # Every host resolved before the stubs shadow its name.
 for h in $hosts; do
@@ -89,6 +138,11 @@ for c in gh curl ssh claude codex openclaw; do
   printf '#!/bin/sh\necho "release-gate: %s is a stub here" >&2\nexit 1\n' "$c" >"$s/stub/$c"
   chmod +x "$s/stub/$c"
 done
+if [ -n "$guide" ]; then
+  # The guide's lines call openclaw by its name.
+  # shellcheck disable=SC2154 # set by eval above
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$cmd_guide" >"$s/stub/openclaw"
+fi
 export PATH="$s/stub:$PATH"
 
 # The git server: smart HTTP over git http-backend, on a port of its own,
@@ -254,6 +308,232 @@ sums_match() {
   return 1
 }
 
+# --guide: a reader of the texts, and a terminal to run a line at.
+#
+#   steps FILE           the Install section in order: "run LINE" for each line
+#                        of an sh block and for the inspect command its text
+#                        names, "skip TEXT" for what is sent to the agent
+#   flags FILE           the flags the Install section adds without a terminal
+#   bullet FILE HEADING  "run LINE" for each command of OpenClaw's bullet under
+#                        HEADING; its "again with A in place of B" repeats the
+#                        guide's line that starts with the command it names
+#   tty FILE HEADING LINE  runs LINE at a terminal, answering y; fails with
+#                        LINE, on a question the text does not name, and on
+#                        one that is not in QUESTIONS
+cat >"$s/guide.py" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+
+# What OpenClaw may ask, and the word the text must use for it outside code;
+# None: it only confirms the line that was typed.
+QUESTIONS = [
+    (r'Install this non-ClawHub plugin source\?', 'source'),
+    (r'Accept these capabilities and \w+ "bunker"\?', 'capabilities'),
+    (r'Uninstall plugin "bunker"\?', None),
+]
+FENCE = re.compile(r'^ *```(\w*)\n(.*?)^ *```$|`([^`]+)`', re.S | re.M)
+
+def section(path, heading):
+    name = os.path.basename(path)
+    m = re.search(r'^## %s\n(.*?)(?=^## |\Z)' % re.escape(heading), open(path, encoding='utf-8').read(), re.S | re.M)
+    if m and name == 'README.md':
+        m = re.search(r'^(- \*\*OpenClaw\*\*.*?)(?=^- |^\n|\Z)', m.group(1), re.S | re.M)
+    return m.group(1) if m else sys.exit('%s says nothing for OpenClaw under "%s"' % (name, heading))
+
+def code(path, heading):  # (language or None for a span, its text)
+    for m in FENCE.finditer(section(path, heading)):
+        if m.group(3):
+            yield None, ' '.join(m.group(3).split())
+        else:
+            for line in filter(None, map(str.strip, m.group(2).splitlines())):
+                yield m.group(1), line
+
+def steps(path):
+    for kind, line in code(path, 'Install'):
+        if kind == 'sh' or kind is None and line.startswith('openclaw plugins inspect '):
+            yield 'run ' + line
+        elif kind or re.match(r'/\w+$', line):
+            yield 'skip ' + line
+
+def flags(path):
+    yield next((x for kind, x in code(path, 'Install') if kind is None and x.startswith('--')), '')
+
+def bullet(path, heading):
+    again = re.search(r'`(openclaw [^`]+)` line[^`]* again with `(\w+)` in place of `(\w+)`', ' '.join(section(path, heading).split()))
+    for _, line in code(path, heading):
+        if again and line == again.group(1):
+            for step in steps(os.path.join(os.path.dirname(path), 'docs/setup/openclaw.md')):
+                if step.startswith('run %s ' % line):
+                    yield step.replace(' %s ' % again.group(3), ' %s ' % again.group(2), 1)
+        elif line.startswith('openclaw '):
+            yield 'run ' + line
+
+def plain(raw):
+    raw = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>78]', b'', raw)
+    return raw.decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
+
+def tty(path, heading, line):
+    text = FENCE.sub('', section(path, heading))
+    pid, fd = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 200, 0, 0))
+        os.environ['TERM'] = 'xterm-256color'
+        os.execvp('bash', ['bash', '-c', line])
+    out, seen, answered, status, wrong, stuck = b'', 0, False, None, [], False
+    start = last = time.time()
+    while not stuck:
+        if select.select([fd], [], [], 0.25)[0]:
+            try:
+                data = os.read(fd, 65536)
+            except OSError:
+                data = b''
+            if not data:
+                break
+            out, last = out + data, time.time()
+            continue
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = st
+            break
+        if answered:  # the question ends with the line the answer is echoed on
+            if b'\n' in out[seen:]:
+                seen, answered = out.index(b'\n', seen) + 1, False
+        tail, now = plain(out[seen:]).split('\n')[-1].strip(), time.time()
+        if not answered and now - last > 0.5 and re.search(r'\?\s*([\[(][^\])]*[\])])?\s*:?$', tail):
+            word = next((w for q, w in QUESTIONS if re.search(q, tail)), '')
+            if word == '':
+                wrong.append('it asks "%s", which this check does not know' % tail)
+                stuck = True
+                continue
+            print('asked: ' + tail)
+            if word and not re.search(r'\b%s\b' % word, text, re.I):
+                wrong.append('it asks "%s", and the text under "%s" does not name "%s"' % (tail, heading, word))
+            seen, answered, last = len(out), True, now
+            os.write(fd, b'y\r')
+        elif now - last > 120 or now - start > 300:
+            wrong.append('it does not end; its last line: ' + tail)
+            stuck = True
+    if status is None and not stuck:
+        status = os.waitpid(pid, 0)[1]
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    if status:
+        wrong.append('it fails, status %d' % (status >> 8 or status))
+    for w in wrong:
+        print('wrong: ' + w)
+    print('\n'.join(x.rstrip() for x in plain(out).split('\n') if x.strip(' │◇')))
+    return 1 if wrong else 0
+
+if sys.argv[1] == 'tty':
+    sys.exit(tty(*sys.argv[2:]))
+print('\n'.join({'steps': steps, 'flags': flags, 'bullet': bullet}[sys.argv[1]](*sys.argv[2:])))
+PY
+gateway_up() {
+  local i
+  python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' openclaw gateway run >>"$s/gateway.log" 2>&1 </dev/null &
+  echo $! >"$s/gateway.pid"
+  for ((i = 0; i < 180; i++)); do
+    if python3 -I -c 'import sys, urllib.request as u; u.build_opener(u.ProxyHandler({})).open("http://127.0.0.1:%s/readyz" % sys.argv[1], timeout=2)' "$port" 2>/dev/null; then return 0; fi
+    kill -0 "$(cat "$s/gateway.pid")" 2>/dev/null || break
+    sleep 0.5
+  done
+  echo "the Gateway is not ready:" && tail -5 "$s/gateway.log"
+  return 1
+}
+gateway_new() {
+  openclaw config set gateway.mode local && openclaw config set gateway.bind loopback &&
+    openclaw config set gateway.port "$port" && gateway_up
+}
+inspect() { # LINE: sets copy to the Install path it shows
+  local p
+  bash -c "$1" >"$s/inspect" 2>&1 </dev/null || { cat "$s/inspect"; return 1; }
+  p=$(sed -n 's/^Install path: *//p' "$s/inspect")
+  [ -n "$p" ] || { echo "it shows no Install path:"; cat "$s/inspect"; return 1; }
+  copy=${p/#\~/$HOME}
+}
+allowed() { # sets a to the exec allowlist's entries that name a coord, ~ as the home folder
+  openclaw approvals get --json >"$s/approvals" </dev/null && a=$(jq -r '.. | .pattern? // empty' "$s/approvals") || return 1
+  a=$(printf '%s\n' "$a" | sed -n "s|^~|$HOME|; /\/coord\$/p")
+}
+allowlisted() { # the one entry is the copy's launcher
+  local a
+  allowed || return 1
+  [ -x "$copy/$launcher" ] || { echo "no coord to run at $copy/$launcher"; return 1; }
+  [ "$a" = "$copy/$launcher" ] || { echo "want $copy/$launcher, got: ${a:-no entry}"; return 1; }
+}
+removed() {
+  local a
+  allowed || return 1
+  [ ! -e "$copy" ] || { echo "still there: $copy"; return 1; }
+  [ -z "$a" ] || { echo "still on the exec allowlist: $a"; return 1; }
+}
+updated() { # a next version on the server, which the update must bring
+  echo "release-gate: the next version" >>"$plugin/CHANGELOG.md"
+  git -C "$tree" commit -qam "next" && git -C "$tree" push -q "$s/srv/${repo#*/}.git" main
+}
+no_terminal() { # LINE, with no terminal to ask at
+  python3 -I -c 'import subprocess, sys; sys.exit(subprocess.call(["bash", "-c", sys.argv[1]], start_new_session=True))' "$1" </dev/null
+}
+run_lines() { # NAME FILE HEADING COMMAND...: runs the lines guide.py COMMAND gives
+  local name=$1 file=$2 heading=$3 line
+  shift 3
+  if ! python3 -I "$s/guide.py" "$@" >"$s/lines" 2>&1 || ! grep -q '^run ' "$s/lines"; then
+    check "$name: gives lines to run" sh -c "cat '$s/lines'; false"
+    return
+  fi
+  while IFS= read -r line <&3; do
+    case $line in
+      'skip '*) echo "skip $name: ${line#skip } (for the agent, which needs a model)" ;;
+      'run openclaw gateway stop') gateway_down && echo "info $name: ${line#run }: stopped the Gateway started here instead" ;;
+      'run openclaw gateway start' | 'run openclaw gateway restart')
+        gateway_down
+        check "$name: ${line#run } (starts the one here again instead)" gateway_up
+        ;;
+      'run openclaw plugins inspect bunker') check "$name: ${line#run } shows the Install path" inspect "${line#run }" ;;
+      'run openclaw plugins '* | 'run openclaw approvals allowlist '*)
+        line=${line#run }
+        # As the guide says: the Install path instead, if it differs.
+        [ "${copy:-$usual}" = "$usual" ] || line=${line/\~\/.openclaw\/extensions\/bunker/$copy}
+        check "$name: $line" python3 -I "$s/guide.py" tty "$file" "$heading" "$line"
+        sed -n 's/^asked: /info   it asked: /p' "$s/out.$n"
+        ;;
+      *) check "$name: ${line#run }" sh -c 'echo "a line this check does not know how to run"; false' ;;
+    esac
+  done 3<"$s/lines"
+}
+guide_checks() {
+  local text=$tree/docs/setup/openclaw.md readme=$tree/README.md v line flags copy='' usual=$HOME/.openclaw/extensions/bunker
+  # shellcheck disable=SC2016 # the shell that runs the checks, for finish
+  sh -c 'echo $PPID' >"$s/checks.pid"
+  # Nothing of the person's OpenClaw, keys or session reaches this one, and
+  # with HOME elsewhere OpenClaw refuses to touch the account's service.
+  for v in $(compgen -e); do
+    case $v in
+      PATH | HOME | TMPDIR | USER | LOGNAME | LANG | LC_* | XDG_*_HOME | GH_CONFIG_DIR | GIT_CONFIG_* | BUNKER_DIR | BUNKER_DB) ;;
+      *) unset "$v" 2>/dev/null || : ;;
+    esac
+  done
+  export SHELL=/bin/sh OPENCLAW_DISABLE_BONJOUR=1 OPENCLAW_NO_AUTO_UPDATE=1
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  check "a Gateway of its own runs on port $port" gateway_new
+  run_lines guide "$text" Install steps "$text"
+  copy=${copy:-$usual}
+  check "guide: the Install path holds the tree's plugin folder" same_files "$plugin" "$copy"
+  check "guide: the exec allowlist names the coord there" allowlisted
+  check "a next version is on the server" updated
+  run_lines "README, Update" "$readme" Update bullet "$readme" Update
+  check "README, Update: the Install path holds the next version" same_files "$plugin" "$copy"
+  run_lines "README, Remove" "$readme" Remove bullet "$readme" Remove
+  check "README, Remove: the plugin and its allowlist entry are gone" removed
+  flags=$(python3 -I "$s/guide.py" flags "$text")
+  line=$(python3 -I "$s/guide.py" steps "$text" | sed -n 's/^run \(openclaw plugins install .*\)/\1/p' | head -1)
+  check "guide, no terminal: $line $flags" no_terminal "$line $flags"
+  check "guide, no terminal: the Install path holds the plugin" same_files "$plugin" "$copy"
+  gateway_down
+  rm "$s/checks.pid"
+}
+
 previous=$(sed -n 's/^## \([0-9][0-9.]*\)$/\1/p' "$plugin/CHANGELOG.md" | grep -vx "$version" | head -1)
 summary=''
 # A release's tree (--release) names in coord.sha256 the bytes coord built
@@ -261,7 +541,9 @@ summary=''
 # another Go than the release's. Elsewhere coord.sha256 is the last
 # release's, of another source.
 sums=$plugin/skills/bunker-memory/scripts/coord.sha256
-if [ -n "$release" ]; then
+if [ -n "$guide" ]; then
+  :
+elif [ -n "$release" ]; then
   [ -f "$sums" ] && [ "$(sed -n 1p "$sums")" = "# coord $version" ] || die "--release: the tree carries no coord.sha256 of $version"
   check "coord built here hashes as coord.sha256 says ($(sed -n 2p "$sums" | sed 's/^# //'))" \
     sums_match "$sums" "coord-${binary##*/coord-"$version"-}" "$binary"
@@ -282,7 +564,7 @@ for h in $hosts; do
   echo "$pass $fail" >"$s/counts"
   d=$s/$h
   mkdir -p "$d/home" "$d/gh" "$d/tmp" "$d/bunker/bin"
-  cp "$binary" "$d/bunker/bin/"
+  [ -n "$guide" ] || cp "$binary" "$d/bunker/bin/"
   (
     export HOME=$d/home CLAUDE_CONFIG_DIR=$d/claude CODEX_HOME=$d/codex OPENCLAW_STATE_DIR=$d/openclaw TMPDIR=$d/tmp
     export XDG_CONFIG_HOME=$d/xdg/config XDG_DATA_HOME=$d/xdg/data XDG_CACHE_HOME=$d/xdg/cache XDG_STATE_HOME=$d/xdg/state
@@ -296,8 +578,10 @@ for h in $hosts; do
     echo "== $h: ${c:-not found}"
     check "$h: the command is found" test -n "$c"
     [ -n "$c" ] || exit 0
-    hv=$("$c" --version 2>&1 | head -1) || :
+    # OpenClaw may name the Node it takes first, on a line of its own.
+    hv=$("$c" --version 2>&1 | sed '/^openclaw: /d' | head -1) || :
     echo "$hv" >"$d/version"
+    [ "$h" != guide ] || { guide_checks; exit 0; }
     copy=''
     case $h in
       claude)

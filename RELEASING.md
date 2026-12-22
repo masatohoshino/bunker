@@ -37,7 +37,8 @@ requests to `next` and stops there; it runs `prepare`, `release-gate` and
 
 You need git, gh signed in with write access to this repository, jq, the
 Go that `.go-version` names (name it with `GO` when it is not `go`), and
-for `release-gate` the agents it installs into.
+for `release-gate` the agents it installs into and npm, with a Node that
+OpenClaw takes.
 
 1. Check out `next`, the same commit as on GitHub, with no changes, and
    run:
@@ -54,7 +55,17 @@ for `release-gate` the agents it installs into.
    ```
 
    It ends with `all N checks ok`. An agent not on this computer is named
-   with `--skip` and in the pull request.
+   with `--skip` and in the pull request. Then run the lines of OpenClaw's
+   guide, as they are written, in the newest OpenClaw:
+
+   ```sh
+   tools/release-gate --guide
+   ```
+
+   It names the OpenClaw it used and ends with `all N checks ok`. When it
+   fails, fix the guide or the README on `next` and prepare the release
+   again; a question it does not know goes into the guide and into
+   `QUESTIONS` in `tools/release-gate`.
 3. Push the branch and open a pull request from it to `next`. Check that
    CI passes, its `release check` job included.
 4. Merge the pull request. Check that CI passes on the new commit of

@@ -17,7 +17,7 @@
 
 ## リリース
 
-要るもの：git、このリポジトリに書ける gh、jq、`.go-version` が名指す Go（`go` でないときは `GO` で名指す）、`release-gate` が入れるエージェント。
+要るもの：git、このリポジトリに書ける gh、jq、`.go-version` が名指す Go（`go` でないときは `GO` で名指す）、`release-gate` が入れるエージェントと、npm と OpenClaw が受け付ける Node。
 
 1. `next` を GitHub と同じコミットで、変更のない状態にして、次を走らせます。
 
@@ -32,7 +32,13 @@
    tools/release-gate --release
    ```
 
-   `all N checks ok` で終わります。この機械にないエージェントは `--skip` で名指し、プルリクエストにも書きます。
+   `all N checks ok` で終わります。この機械にないエージェントは `--skip` で名指し、プルリクエストにも書きます。続けて、OpenClaw の案内の行を、書かれているとおりに最新の OpenClaw で走らせます。
+
+   ```sh
+   tools/release-gate --guide
+   ```
+
+   使った OpenClaw の版を示し、`all N checks ok` で終わります。失敗したら、`next` で案内か README を直し、リリースをもう一度準備します。知らない質問が出たときは、案内と、`tools/release-gate` の `QUESTIONS` に足します。
 3. ブランチを push し、`next` へのプルリクエストを開きます。CI が `release check` のジョブも含めて通ることを確かめます。
 4. プルリクエストをマージします。`next` の新しいコミットで CI が `release check` のジョブも含めて通ることを確かめます。
 5. そのコミットにタグを付けて push します。

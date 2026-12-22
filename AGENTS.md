@@ -150,7 +150,11 @@ is one of them, and a change to a picture goes through the maintainer.
 - `tools/release-gate`: a release's step 2 (`RELEASING.md`): it installs
   a commit's tree from a local git server into scratch Claude Code, Codex
   and OpenClaw configurations and runs the installed copy; with
-  `--release`, the coord it builds must hash as `coord.sha256` says.
+  `--release`, the coord it builds must hash as `coord.sha256` says. With
+  `--guide` it runs the lines `docs/setup/openclaw.md` and the README's
+  Update and Remove give, read from the files, in npm's latest OpenClaw
+  in a scratch folder, and fails on a line that does not do what the text
+  says and on a question the text does not name; it calls no model.
 - `skills/bunker/SKILL.md`: the lead-session skill, named `bunker`
   for the plugin, so a lead starts with `/bunker` (digest, launching
   and resuming workers, recording decisions, handover), optional; the one
@@ -344,7 +348,8 @@ take no step it gives the human. On top of it:
 - `claude plugin validate .` and `claude plugin validate plugins/bunker`:
   validate the marketplace and the plugin's Claude Code manifests.
 - `tools/check-tree`: the tree's check; `tools/release-gate`: the
-  installed copy's check (`--release` on a release's commit);
+  installed copy's check (`--release` on a release's commit, `--guide` for
+  OpenClaw's guide);
   `tools/release`: a release, as `RELEASING.md` says.
 
 ## Code rules

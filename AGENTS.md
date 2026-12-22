@@ -206,10 +206,11 @@ is one of them, and a change to a picture goes through the maintainer.
   setup checked (`COORD_FIXED_DIR`; `BUNKER_DIR` still names the record):
   `coord` refuses a file in, a file out and setup, which stay with the
   plugin's own launcher.
-- `mcp.json` (Agent Plugins MCP file, which Codex and OpenClaw read beside
-  the root `plugin.json` and Claude Code does not) and `.codex-plugin/plugin.json`
+- `mcp.json` (Agent Plugins MCP file, which Codex reads beside the root
+  `plugin.json` and Claude Code does not) and `.codex-plugin/plugin.json`
   (Codex's overlay, which passes `BUNKER_DB` and the other variables that
-  choose the record to that server): the MCP server `coord mcp`, Codex's
+  choose the record to that server; OpenClaw takes the plugin for a Codex
+  bundle and starts the server this file names): the MCP server `coord mcp`, Codex's
   carrier of the start line, since Codex shows the model no skill
   description. Codex starts it with `COORD_NO_DOWNLOAD`, so a start never
   waits on a download: after an update the launcher starts this version's
@@ -261,8 +262,8 @@ surface, and no `coord` command writes or widens a rule. Keep the surface small:
 file or a command only when observed, recurring friction justifies it, not
 because GitHub or an agent platform supports a feature. Nothing keeps
 running: no background process, server or bot. The one MCP server,
-`coord mcp` (`mcp.json`), is started over stdio by Codex for a session,
-and by OpenClaw, which reads the same file: one fixed instruction line of
+`coord mcp`, is started over stdio by Codex (`mcp.json`) for a session,
+and by OpenClaw (`.codex-plugin/plugin.json`): one fixed instruction line of
 at most 250 characters, Codex's cut, on when to look, printed only when
 this machine keeps a record, and one read-only tool, `find`, which may
 read GitHub but sends no queued write (`COORD_NO_PUSH`). The line is for

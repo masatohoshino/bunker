@@ -124,6 +124,7 @@ var guideTopics = [][2]string{
 	{"local", "skills/bunker-maintenance/references/local.md"},
 	{"missions", "skills/bunker/references/missions.md"},
 	{"openclaw", "skills/bunker/references/openclaw.md"},
+	{"openclaw-setup", "skills/bunker-maintenance/references/openclaw-setup.md"},
 	{"page", "skills/bunker-memory/references/page.md"},
 	{"publish", "skills/bunker/references/publish.md"},
 	{"read", "skills/bunker-memory/references/read.md"},
@@ -172,6 +173,9 @@ func cmdGuide() {
 			fmt.Print(pluginText(filepath.Join(root, filepath.FromSlash(g[1]))))
 			if t == "claude-code" {
 				fmt.Print(claudeReach(root))
+			}
+			if t == "openclaw-setup" {
+				fmt.Print("\n```text\n" + openclawLine + "\n```\n")
 			}
 			guideActor()
 			exit(0)

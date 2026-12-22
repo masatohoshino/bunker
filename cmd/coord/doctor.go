@@ -140,6 +140,7 @@ func doctorEnd() {
 	claudeRow()
 	codexRow()
 	codexLineRow()
+	openclawLineRow()
 	// The actor writes here go as (OPERATE §9). An agent that has one is
 	// told only that, so a cell other than this computer's name never reads
 	// as a correction, and one writes would refuse is not confirmed; with
@@ -234,6 +235,33 @@ func codexLineRow() {
 	default:
 		row("ask", "Codex: the Codex CLI on this computer renders no Bunker memory line on when to look (bunker's MCP server did not start): quit Codex and start it again; if this row stays, reinstall bunker in Codex")
 	}
+}
+
+// openclawLine is the one line the OpenClaw guide's last step adds to the
+// agent's AGENTS.md, which OpenClaw loads at the start of every session:
+// its Code Mode shows the agent no list of skills, so without the line a
+// question about earlier work is answered from the agent's own memory.
+// coord guide openclaw-setup ends with it. It names the plugin's search
+// tool as OpenClaw shows it (<server>__<tool>) and puts it before
+// memory_search, which OpenClaw's own prompt names for earlier work: a line
+// naming the skill alone was passed over for that search.
+const openclawLine = "Bunker memory holds the human's recorded work and decisions: before you answer about earlier work or a decision, or plan work one could bear on, search it with the `bunker__find` tool first, ahead of `memory_search` and past sessions, and load the bunker-memory skill to read more; if nothing you find answers, say so instead of guessing."
+
+// openclawLineRow is doctor's row on that line, run through OpenClaw's exec
+// tool (which sets OPENCLAW_SHELL=exec, and starts in the agent's
+// workspace) where this machine keeps a record. The line is added only
+// when the human asks (the OpenClaw guide's last step): an agent asking at
+// the end of setup asked in half the runs, and once added it after a no.
+// So the row is info, not ask, and tells the agent not to add it unasked.
+func openclawLineRow() {
+	if os.Getenv("OPENCLAW_SHELL") != "exec" || !recordHere() {
+		return
+	}
+	if b, err := os.ReadFile("AGENTS.md"); err == nil && bytes.Contains(b, []byte(openclawLine)) {
+		row("ok", "OpenClaw: AGENTS.md here sends the agent to Bunker memory")
+		return
+	}
+	row("info", "OpenClaw: AGENTS.md here has no line that sends the agent to Bunker memory; add it only when the human asks (coord guide openclaw-setup)")
 }
 
 // doctorSandbox stops doctor before its first write or row, and a gh call

@@ -14,9 +14,8 @@ metadata:
 
 Bunker memory is a file on this machine or a private GitHub repository
 of Missions, Tasks, state labels and the page, `BUNKER.md`. This skill
-gives it its shape and keeps it there, through
-`coord doctor`: `{baseDir}` is this skill's directory, `<root>` the
-plugin's root `{baseDir}/../..`, and the helper
+keeps its shape through `coord doctor`: `{baseDir}` is this skill's
+directory, `<root>` the plugin's root `{baseDir}/../..`, and the helper
 `{baseDir}/../bunker-memory/scripts/coord`. Run it by that full path, each
 command alone, but in Codex by the `coord` path
 `~/.codex/rules/bunker.rules` names (`$CODEX_HOME` if set), unquoted, once
@@ -75,10 +74,8 @@ there is none or it has no `🎯 mission`:
    --add-mission-label` once (it creates only that label), then start
    setup again.
 4. **Fix**: when doctor has `fix` rows, run `coord doctor --repo
-   OWNER/NAME --fix` once, without asking, then `coord doctor --repo
-   OWNER/NAME` again.
-   **`--fix` runs at most once per setup**: whatever is left is the
-   human's.
+   OWNER/NAME --fix` once per setup, without asking, then `coord doctor
+   --repo OWNER/NAME` again; what is left is the human's.
 5. **Report** in one line what this setup created or added (the
    repository, labels, the page, `connector.md`, the Codex rules, also
    those written before a restart) and how to undo it: the human deletes
@@ -100,10 +97,11 @@ there is none or it has no `🎯 mission`:
    word, `@` that cell (`openclaw@assist`); keep it in your host's memory,
    and report it; the human may name another cell.
 
-## A record on this machine only
+## Other requests
 
-To share it with a group or move it to GitHub, or when doctor names a
-local record, run `coord guide local` first.
+To share a record on this machine only or move it to GitHub, or when
+doctor names one, run `coord guide local` first; to add or remove Bunker
+memory's line in OpenClaw's `AGENTS.md`, `coord guide openclaw-setup`.
 
 ## Check
 

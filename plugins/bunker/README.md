@@ -2,8 +2,8 @@
 
 The bunker plugin as an agent installs it: three Agent Skills
 (`bunker-memory`, `bunker`, `bunker-maintenance`), the launcher of the
-`coord` helper, Claude Code's SessionStart hook, Codex's MCP server and
-the setup scripts for each host's permission rules. In Claude Code, type
+`coord` helper, Claude Code's SessionStart hook, the MCP server Codex and
+OpenClaw start and the setup scripts for each host's permission rules. In Claude Code, type
 these two lines, one at a time, to install it:
 
 ```text
@@ -21,8 +21,8 @@ bunker needs no sign-up or server, sends no telemetry and calls no model
 of its own. On your computer it does only this:
 
 - **Runs**: the hook at the start of each Claude Code session, the MCP
-  server `coord mcp` with each Codex session, `coord` when an agent reads
-  or writes the memory, `codex debug prompt-input` when `coord doctor`
+  server `coord mcp` with each Codex session and in OpenClaw for its
+  search tool, `coord` when an agent reads or writes the memory, `codex debug prompt-input` when `coord doctor`
   checks Codex, and `git` when a lead commits a worker's change with
   `lead-commit`, which commits only the files the lead names and pushes
   only when the lead asks.
@@ -37,7 +37,8 @@ of its own. On your computer it does only this:
 - **Writes** the memory in that folder: the memory itself, or a cache of
   the one on GitHub. On your yes, setup writes bunker's permission rules
   and the launchers they name into Claude Code's or Codex's
-  configuration.
+  configuration. In OpenClaw, when you ask, the agent adds one line
+  pointing to the memory to its `AGENTS.md`.
 - **Reaches** GitHub, through `gh` signed in as you, for a memory on
   GitHub and the download (with `curl` from the release's public address
   when `gh` cannot), and the git remote of a worker's checkout when a lead

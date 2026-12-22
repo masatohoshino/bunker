@@ -339,8 +339,8 @@ or result and optional for a note.
 ## Helper
 
 Besides its three skills and the hook, the plugin has only this helper,
-which is also its one MCP server in Codex (`coord mcp`, below). It has
-no commands or subagents.
+which is also its one MCP server in Codex and OpenClaw (`coord mcp`,
+below). It has no commands or subagents.
 
 `plugins/bunker/skills/bunker-memory/scripts/coord` is the helper the skills reach the
 record through, and the only one for a local record; it needs no clone.
@@ -1248,14 +1248,26 @@ on without waiting for it. The
   computer's name), keeps it in its own memory and tells you. For a
   Bunker memory not called `bunker-memory`, add `Bunker memory is
   OWNER/NAME.` to the setup message; for another name for this place,
-  `Write as openclaw@NAME.` (Hermes takes the same lines.)
+  `Write as openclaw@NAME.` (Hermes takes the same lines.) The guide's
+  last step asks the agent to add one line to its `AGENTS.md` that sends
+  it to Bunker memory: OpenClaw's Code Mode shows the agent no list of
+  skills, so without it the agent may answer about earlier work from its
+  own memory. The line names the search tool as OpenClaw shows it,
+  `bunker__find`, ahead of OpenClaw's own `memory_search`. The agent writes
+  the line only when you ask.
+- The search tool (`find`, bunker's MCP server) gets only `HOME`,
+  `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the Gateway: it reads
+  the record in bunker's data folder under the Gateway's `HOME` and `gh`'s
+  login stored there. `BUNKER_DB`, `BUNKER_DIR`, `COORD_REPO` and
+  `GH_TOKEN` reach only `coord` run through exec.
 - A Gateway under its own OS account has its own record and data
   directory; to share a record on one machine, see [Several machines and
   accounts](setup/several-machines.md).
 - The lead skill (`bunker`) loads where `claude` or `openclaw` is found, on
   the host or a paired node, and runs each worker as a subagent in a
   managed worktree of a registered project. With an exec allowlist, allow
-  its two scripts too:
+  its two scripts too, in the `Install path` `openclaw plugins inspect
+  bunker` shows:
 
   ```sh
   openclaw approvals allowlist add "~/.openclaw/extensions/bunker/skills/bunker/scripts/lead-digest"
@@ -1557,7 +1569,10 @@ the plugin the way your agent uninstalls plugins (`claude plugin uninstall
 bunker@bunker`, `codex plugin remove bunker@bunker`, `openclaw plugins
 uninstall bunker`). On Codex, also
 delete `rules/bunker.rules` and `bunker` in Codex's home (`$CODEX_HOME`, by
-default `~/.codex`). bunker's data directory holds the downloaded `coord`
+default `~/.codex`). On OpenClaw, first ask your agent to take bunker's
+line out of its `AGENTS.md`, and run each `openclaw approvals allowlist
+add` line you ran for bunker again with `remove` in place of `add`.
+bunker's data directory holds the downloaded `coord`
 binaries and the cache; it also holds a record kept on this machine, so
 deleting it deletes that record.
 

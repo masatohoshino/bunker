@@ -7,7 +7,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 coord="$here/../plugins/bunker/skills/bunker-memory/scripts/coord"
 export PATH="$here/stub:$PATH"
-unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_PATCH_DROP STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
+unset CLAUDECODE CLAUDE_CONFIG_DIR COORD_INLINE_ONLY COORD_REPO COORD_ACTOR STUB_POST_FAIL STUB_COMMENTS_LAG STUB_COMMENT_MANGLE STUB_RACE STUB_HIDE STUB_HIDE_READS STUB_LIST_FAIL STUB_PATCH_FAIL STUB_PATCH_MANGLE STUB_PATCH_DROP STUB_LABEL_FAIL STUB_LABEL_IGNORE STUB_PUBLIC STUB_USER STUB_USER_FAIL STUB_TOKEN STUB_NO_TOKEN STUB_CREATE_FAIL STUB_SUB_FAIL STUB_OLD_NAME STUB_REPO_JSON STUB_EMPTY STUB_PUT_FAIL STUB_PUT_MANGLE STUB_LABEL_MANGLE STUB_PUT_LIMIT STUB_PUT_DROP STUB_UPLOAD_MANGLE STUB_UPLOAD_FAIL STUB_UPLOAD_RACE STUB_RELEASE_RACE STUB_BRANCHES STUB_NET_FAIL STUB_OFFLINE STUB_BAD_JSON STUB_PAGE_SIZE STUB_FAIL_PAGE STUB_DURING_POST STUB_DURING_WAIT STUB_SLEEP_REAL STUB_BOARD_FAIL STUB_BOARD_COMMIT_FAIL STUB_PAGE_NO_FILES STUB_BOARD_RACE STUB_CLAIM_DELETE_FAIL BUNKER_DB BUNKER_SYNC_REUSE COORD_ALLOW_PUBLIC CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID OPENCLAW_SHELL
 work=$(mktemp -d)
 # The --shared-group tests need a folder every account can search through; a
 # temporary directory may sit in one only its owner can (macOS's does).
@@ -191,6 +191,11 @@ BUNKER_DIR=$d STUB_NO_TOKEN=1 STUB_USER_FAIL=1 run doctor
 rc_is 2; has '^coord: gh is not signed in, and this machine keeps Bunker memory on GitHub .*: sign gh in \(gh auth login\); nothing written$'; lacks 'init --local'
 BUNKER_DIR=$d PATH=$nogh run doctor
 rc_is 2; has '^coord: gh is required for a record on GitHub .*, and this machine keeps Bunker memory there'; lacks 'init --local'
+# Through the find tool, such a machine keeps coord's own message: it has a
+# record, so the tool does not send the agent to set one up.
+out=$(printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"find","arguments":{"query":"zzzq"}}}' | BUNKER_DB='' BUNKER_DIR=$d STUB_NO_TOKEN=1 STUB_USER_FAIL=1 "$coord" mcp)
+t=$(printf '%s' "$out" | jq -r '.result.content[0].text')
+if printf '%s\n' "$t" | grep -q '^coord: gh is not signed in, and this machine keeps Bunker memory on GitHub ' && ! printf '%s' "$t" | grep -q 'bunker-maintenance'; then ok; else bad "mcp find with a record on GitHub and gh signed out: $t"; fi
 export BUNKER_DB="$STUB_DIR/local-new.db"
 PATH=$nogh run init --local
 rc_is 0
@@ -216,6 +221,7 @@ out=$(printf '%s\n' "$mcp_in" | COORD_NO_DOWNLOAD=1 PATH=$nogh "$coord" mcp)
 l=$(printf '%s\n' "$out" | jq -r 'select(.id == 1) | .result.instructions' | head -1)
 if [ "${#l}" -le 250 ] && printf '%s' "$l" | grep -q 'Before you plan or change anything' && printf '%s' "$l" | grep -q 'try other words'; then ok; else bad "mcp: instructions line '$l'"; fi
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.content[0].text')" = 'nothing matches' ]; then ok; else bad "mcp: find does not answer as coord find"; fi
+mcp_tool=$(jq -r '.mcpServers | keys[0]' "$here/../plugins/bunker/mcp.json")__$(printf '%s\n' "$out" | jq -r 'select(.id == 3) | .result.tools[0].name')
 if [ "$(printf '%s\n' "$out" | jq -c 'select(.id == 3) | .result.tools[0].annotations.readOnlyHint')" = true ]; then ok; else bad "mcp: find is not marked read-only, so Codex asks before each call"; fi
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 4) | .error.code')" = -32602 ]; then ok; else bad "mcp: an option-shaped query reached coord find"; fi
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 5) | .error.code')" = -32602 ]; then ok; else bad "mcp: a query of the wrong type got no params error"; fi
@@ -224,6 +230,33 @@ out=$({ printf '{"jsonrpc":"2.0","id":6,"method":"ping","params":{"x":"'; head -
 if [ "$(printf '%s\n' "$out" | jq -r '.error.message')" = 'a message over 1 MiB; the server stops' ]; then ok; else bad "mcp: an oversized message got no error: $out"; fi
 out=$(printf '%s\n' "$mcp_in" | BUNKER_DB="$STUB_DIR/missing-mcp.db" PATH=$nogh "$coord" mcp)
 if [ "$(printf '%s\n' "$out" | jq -c 'select(.id == 1) | .result | has("instructions")')" = false ]; then ok; else bad "mcp: a line with no record here"; fi
+# With no record here, find's failure sends the agent to the setup skill and
+# leaves signing in to the human: an agent reading coord's own message (sign
+# gh in, or init --local) started a sign-in or made a record without setup.
+t=$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.content[0].text')
+if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.isError')" = true ] && printf '%s' "$t" | grep -q 'load the bunker-maintenance skill' && printf '%s' "$t" | grep -q "Signing in to GitHub is the human's step" && ! printf '%s' "$t" | grep -q -e 'gh auth login' -e 'init --local'; then ok; else bad "mcp: find with no record here: $t"; fi
+# Run through OpenClaw's exec tool (OPENCLAW_SHELL=exec, which starts in the
+# agent's workspace) where a record is here, doctor says whether the
+# workspace's AGENTS.md holds the line coord guide openclaw-setup ends with,
+# as an info row that leaves adding it to the human's request (an agent that
+# offered it unasked once added it after a no). The line names the MCP
+# server's search tool as OpenClaw shows it, <server>__<tool>, before
+# OpenClaw's own memory_search, and the bunker-memory skill. Words on
+# bunker in the file are not that line. Outside OpenClaw, no such row.
+ocw="$work/openclaw-workspace"
+mkdir -p "$ocw"
+# shellcheck disable=SC2016 # the backticks are Markdown, not a substitution
+printf '# AGENTS\n\nBunker memory: try `bunker__find`, or load the bunker-memory skill.\n' >"$ocw/AGENTS.md"
+out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
+has '^info OpenClaw: AGENTS.md here has no line .*only when the human asks .*coord guide openclaw-setup'; lacks 'at the end of setup'
+out=$(cd "$ocw" && PATH=$nogh "$coord" doctor 2>&1); rc=$?
+lacks 'OpenClaw'
+run guide openclaw-setup
+ocl=$(printf '%s\n' "$out" | awk '/^```text$/ { f = 1; next } /^```$/ { f = 0 } f')
+if [ "$(printf '%s\n' "$ocl" | grep -c .)" = 1 ] && printf '%s' "$ocl" | grep -q "\`$mcp_tool\`.*\`memory_search\`.*load the bunker-memory skill"; then ok; else bad "guide openclaw-setup ends with no one line to $mcp_tool, ahead of memory_search, and the bunker-memory skill: $ocl"; fi
+printf '# AGENTS\n\n%s\n' "$ocl" >"$ocw/AGENTS.md"
+out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
+has '^ok   OpenClaw: AGENTS.md here sends the agent to Bunker memory$'
 # Where bunker is in Codex, doctor renders Codex's prompt (tests/stub/codex)
 # and says whether the MCP server's whole line is in it, or the server is
 # listed without its description (a Codex setting hides them); with no

@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- In OpenClaw, the guide's last step has you ask the agent to add one
+  line to its `AGENTS.md` that sends it to Bunker memory, and it adds the
+  line only then: OpenClaw's Code Mode shows the agent no list of skills,
+  so without it a question about earlier work could be answered from the
+  agent's own memory. The line names the search tool `bunker__find`,
+  ahead of OpenClaw's `memory_search`. `coord guide openclaw-setup` holds
+  the step and ends with the line. `coord doctor`, run through OpenClaw's
+  exec tool, says in an `OpenClaw` row whether the workspace's
+  `AGENTS.md` holds it: `ok`, or `info` saying to add it only when you
+  ask.
+- The OpenClaw guide sends `/skill bunker-maintenance Set up Bunker
+  memory` in a new session, OpenClaw's own way to call a skill by name,
+  since the plain sentence did not reach the skill. It also names `git`,
+  the questions the install asks, and the `Install path` to allow. The
+  README updates OpenClaw with the Gateway stopped, as OpenClaw requires,
+  and removes the agent's line and the allowlist entries with the plugin.
+- The search tool (`find`, bunker's MCP server), where this machine keeps
+  no record, now says to load the bunker-maintenance skill and that
+  signing in to GitHub is the human's step. It said to sign `gh` in or run
+  `coord init --local`, and an agent reading it started a sign-in itself.
+
 ## 0.42.1
 
 - `coord show '#N'` prints the page's lines that come from the item on a

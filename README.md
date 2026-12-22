@@ -256,6 +256,7 @@ The plugin holds:
   gives the session one line on when to look in the memory, and one
   tool, `find`, which searches the memory and sends nothing. `coord
   doctor` says whether the Codex CLI on this computer renders the line.
+  OpenClaw starts the same server for its agent to use `find`.
 - **`coord`**: the only part that reads and writes the memory, one binary
   written in Go. The first time it runs, it downloads its program from
   this repository's release and checks the release's checksums.
@@ -278,7 +279,8 @@ of its own. On your computer it fetches, writes, reaches, reads and runs only th
   and the launchers they name: in Claude Code, the `bunker` folder in its
   configuration folder and a rule for each launcher in your user
   settings; in Codex, `rules/bunker.rules` and the `bunker` folder in
-  Codex's home.
+  Codex's home. In OpenClaw, when you ask (its guide's last step), the
+  agent adds one line to its `AGENTS.md` that points it to the memory.
 - **Reaches** GitHub, through `gh` signed in as you, for a memory on
   GitHub and the download (with `curl` from the release's public address
   when `gh` cannot), and the git remote of a worker's checkout when a
@@ -333,8 +335,9 @@ Update the plugin the way your agent updates plugins.
 - **Codex**: the desktop app updates when you start it again. In a
   terminal, run `codex plugin marketplace upgrade bunker` and start Codex
   again ([the official steps](https://developers.openai.com/codex/plugins/build)).
-- **OpenClaw**: on the Gateway's computer, run `openclaw plugins update
-  bunker --accept-capabilities`, then `openclaw gateway restart` ([the
+- **OpenClaw**: on the Gateway's computer, run `openclaw gateway stop`,
+  then `openclaw plugins update bunker --accept-capabilities`, then
+  `openclaw gateway start`: an update needs the Gateway stopped ([the
   official steps](https://docs.openclaw.ai/cli/plugins/uninstall-and-update#update)).
   The flag consents to the new version's skills, so read its
   [CHANGELOG](plugins/bunker/CHANGELOG.md) first.
@@ -365,7 +368,10 @@ Remove the plugin the way your agent removes plugins.
 - **Codex**: run `codex plugin remove bunker@bunker`, then delete
   `rules/bunker.rules` and the `bunker` folder, with the launchers in
   it, in Codex's home (`$CODEX_HOME`, by default `~/.codex`).
-- **OpenClaw**: run `openclaw plugins uninstall bunker`.
+- **OpenClaw**: ask your agent to take bunker's line out of its
+  instructions, then run `openclaw plugins uninstall bunker`. With an exec
+  allowlist, run each `openclaw approvals allowlist add` line you ran for
+  bunker again with `remove` in place of `add`.
 - **Hermes Agent**: ask Hermes to remove `~/bunker/plugins/bunker/skills` from
   `skills.external_dirs` in `~/.hermes/config.yaml`, keeping the other
   folders, then delete `~/bunker`.

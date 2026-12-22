@@ -191,8 +191,9 @@ is one of them, and a change to a picture goes through the maintainer.
 - `skills/bunker-maintenance/SKILL.md`: the skill that sets up, checks and
   repairs Bunker memory and the host's install, through `coord doctor`; it
   has no script of its own, and `references/` beside it holds the
-  steps for a record on one machine (set up, share, move to GitHub) and
-  for Claude Code's standing permission rules.
+  steps for a record on one machine (set up, share, move to GitHub), for
+  Claude Code's standing permission rules, and for the one line OpenClaw's
+  agent adds to its `AGENTS.md` when the human asks.
 - `claude/setup` and `claude/launcher`: Claude Code's counterpart of
   `codex/`. On the human's yes, `claude/setup` writes the launcher as
   `coord`, `lead-coord` and `lead-digest` into the `bunker` folder of the
@@ -208,7 +209,8 @@ is one of them, and a change to a picture goes through the maintainer.
 - `mcp.json` (Agent Plugins MCP file, which Codex reads beside the root
   `plugin.json` and Claude Code does not) and `.codex-plugin/plugin.json`
   (Codex's overlay, which passes `BUNKER_DB` and the other variables that
-  choose the record to that server): the MCP server `coord mcp`, Codex's
+  choose the record to that server; OpenClaw takes the plugin for a Codex
+  bundle and starts the server this file names): the MCP server `coord mcp`, Codex's
   carrier of the start line, since Codex shows the model no skill
   description. Codex starts it with `COORD_NO_DOWNLOAD`, so a start never
   waits on a download: after an update the launcher starts this version's
@@ -260,11 +262,12 @@ surface, and no `coord` command writes or widens a rule. Keep the surface small:
 file or a command only when observed, recurring friction justifies it, not
 because GitHub or an agent platform supports a feature. Nothing keeps
 running: no background process, server or bot. The one MCP server,
-`coord mcp`, is Codex's alone (`mcp.json`), started by Codex for a
-session over stdio: one fixed instruction line of at most 250
-characters, Codex's cut, on when to look, printed only when this
-machine keeps a record, and one read-only tool, `find`, which may read
-GitHub but sends no queued write (`COORD_NO_PUSH`). A host's hook
+`coord mcp`, is started over stdio by Codex (`mcp.json`) for a session,
+and by OpenClaw (`.codex-plugin/plugin.json`): one fixed instruction line of
+at most 250 characters, Codex's cut, on when to look, printed only when
+this machine keeps a record, and one read-only tool, `find`, which may
+read GitHub but sends no queued write (`COORD_NO_PUSH`). The line is for
+Codex; OpenClaw's agent uses the tool, as `bunker__find`. A host's hook
 is used only to read the record again when a session's context was
 compacted or resumed, printing what a script any host can run prints,
 and to start each session with one line on what Bunker memory is

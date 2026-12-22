@@ -221,6 +221,7 @@ out=$(printf '%s\n' "$mcp_in" | COORD_NO_DOWNLOAD=1 PATH=$nogh "$coord" mcp)
 l=$(printf '%s\n' "$out" | jq -r 'select(.id == 1) | .result.instructions' | head -1)
 if [ "${#l}" -le 250 ] && printf '%s' "$l" | grep -q 'Before you plan or change anything' && printf '%s' "$l" | grep -q 'try other words'; then ok; else bad "mcp: instructions line '$l'"; fi
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.content[0].text')" = 'nothing matches' ]; then ok; else bad "mcp: find does not answer as coord find"; fi
+mcp_tool=$(jq -r '.mcpServers | keys[0]' "$here/../plugins/bunker/mcp.json")__$(printf '%s\n' "$out" | jq -r 'select(.id == 3) | .result.tools[0].name')
 if [ "$(printf '%s\n' "$out" | jq -c 'select(.id == 3) | .result.tools[0].annotations.readOnlyHint')" = true ]; then ok; else bad "mcp: find is not marked read-only, so Codex asks before each call"; fi
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 4) | .error.code')" = -32602 ]; then ok; else bad "mcp: an option-shaped query reached coord find"; fi
 if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 5) | .error.code')" = -32602 ]; then ok; else bad "mcp: a query of the wrong type got no params error"; fi
@@ -238,8 +239,10 @@ if [ "$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.isError')" = tr
 # agent's workspace) where a record is here, doctor says whether the
 # workspace's AGENTS.md holds the line coord guide openclaw-setup ends with,
 # as an info row that leaves adding it to the human's request (an agent that
-# offered it unasked once added it after a no); the line points to the
-# bunker-memory skill. Outside OpenClaw, no such row.
+# offered it unasked once added it after a no). The line names the MCP
+# server's search tool as OpenClaw shows it, <server>__<tool>, before
+# OpenClaw's own memory_search, and the bunker-memory skill. Outside
+# OpenClaw, no such row.
 ocw="$work/openclaw-workspace"
 mkdir -p "$ocw"
 printf '# AGENTS\n' >"$ocw/AGENTS.md"
@@ -249,7 +252,7 @@ out=$(cd "$ocw" && PATH=$nogh "$coord" doctor 2>&1); rc=$?
 lacks 'OpenClaw'
 run guide openclaw-setup
 ocl=$(printf '%s\n' "$out" | awk '/^```text$/ { f = 1; next } /^```$/ { f = 0 } f')
-if [ "$(printf '%s\n' "$ocl" | grep -c .)" = 1 ] && printf '%s' "$ocl" | grep -q 'load the bunker-memory skill'; then ok; else bad "guide openclaw-setup ends with no one line to the bunker-memory skill: $ocl"; fi
+if [ "$(printf '%s\n' "$ocl" | grep -c .)" = 1 ] && printf '%s' "$ocl" | grep -q "\`$mcp_tool\`.*\`memory_search\`.*load the bunker-memory skill"; then ok; else bad "guide openclaw-setup ends with no one line to $mcp_tool, ahead of memory_search, and the bunker-memory skill: $ocl"; fi
 printf '# AGENTS\n\n%s\n' "$ocl" >"$ocw/AGENTS.md"
 out=$(cd "$ocw" && OPENCLAW_SHELL=exec PATH=$nogh "$coord" doctor 2>&1); rc=$?
 has '^ok   OpenClaw: AGENTS.md here sends the agent to Bunker memory$'

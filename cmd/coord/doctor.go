@@ -237,12 +237,15 @@ func codexLineRow() {
 	}
 }
 
-// openclawLine is the one line setup on OpenClaw offers to add to the
+// openclawLine is the one line the OpenClaw guide's last step adds to the
 // agent's AGENTS.md, which OpenClaw loads at the start of every session:
 // its Code Mode shows the agent no list of skills, so without the line a
 // question about earlier work is answered from the agent's own memory.
-// coord guide openclaw-setup ends with it; it only points to the skill.
-const openclawLine = "Bunker memory holds the human's recorded work and decisions: before you answer about earlier work or a decision, or plan work one could bear on, load the bunker-memory skill and search it."
+// coord guide openclaw-setup ends with it. It names the plugin's search
+// tool as OpenClaw shows it (<server>__<tool>) and puts it before
+// memory_search, which OpenClaw's own prompt names for earlier work: a line
+// naming the skill alone was passed over for that search.
+const openclawLine = "Bunker memory holds the human's recorded work and decisions: before you answer about earlier work or a decision, or plan work one could bear on, search it with the `bunker__find` tool first, ahead of `memory_search` and past sessions, and load the bunker-memory skill to read more; if nothing you find answers, say so instead of guessing."
 
 // openclawLineRow is doctor's row on that line, run through OpenClaw's exec
 // tool (which sets OPENCLAW_SHELL=exec, and starts in the agent's

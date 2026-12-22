@@ -1252,7 +1252,9 @@ on without waiting for it. The
   last step asks the agent to add one line to its `AGENTS.md` that sends
   it to Bunker memory: OpenClaw's Code Mode shows the agent no list of
   skills, so without it the agent may answer about earlier work from its
-  own memory. The agent writes the line only when you ask.
+  own memory. The line names the search tool as OpenClaw shows it,
+  `bunker__find`, ahead of OpenClaw's own `memory_search`. The agent writes
+  the line only when you ask.
 - The search tool (`find`, bunker's MCP server) gets only `HOME`,
   `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER` from the Gateway: it reads
   the record in bunker's data folder under the Gateway's `HOME` and `gh`'s

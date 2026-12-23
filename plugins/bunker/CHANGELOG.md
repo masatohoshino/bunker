@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Where the agent runs `coord`, a decision you state is recorded in your
+  own words first, quoted as you gave them, then what you picked, and
+  nothing you did not say is written as decided.
+
 ## 0.43.0
 
 - In OpenClaw, the guide's last step has you ask the agent to add one

@@ -420,6 +420,8 @@ lead-note|What a Task meets outside its scope is recorded as a new Task or a new
 lead-note|🐾 ends what a reply read from or wrote to Bunker memory, never your words
 lead-note|never quote one in a body
 lead-note|with its offset and without its age
+lead-decision|The human's decision opens the body in their own words, quoted as given (no secret), then says what they picked
+lead-decision|never write as decided what they did not say
 lead-decision|A decision brings its follow-ups in the record
 lead-decision|one note on the Task stating the human's decision, with `--decided-by "human via <route> <time>"`
 lead-decision|The note takes `🙋 needs decision` off.
@@ -496,6 +498,8 @@ worker-note|remove it once the write succeeded
 worker-note|🐾 (U+1F43E) marks what you read from Bunker memory
 worker-note|When the human asks you to remember something or states a decision, write it now
 worker-note|Told not to record a topic, write no more on it this session.
+worker-note|The human's decision opens the body in their own words, quoted as given (no secret), then says what they picked
+worker-note|never write as decided what they did not say
 worker-body|An Issue body is replaced by `coord body-set
 worker-body|writes only over the body you read, and exits 3 when it changed since; a Mission needs it.
 worker-body|it refuses to untick a box the body has ticked (exit 3)

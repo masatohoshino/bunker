@@ -344,9 +344,12 @@ below). It has no commands or subagents.
 
 `plugins/bunker/skills/bunker-memory/scripts/coord` is the helper the skills reach the
 record through, and the only one for a local record; it needs no clone.
-On GitHub it uses the REST API only, over `gh`, so a cloud session can
-do everything ([`docs/OPERATE.md`](../plugins/bunker/docs/OPERATE.md) §1), and plain `gh` also
-works. The script is a short launcher: it runs the Go program built from
+On GitHub it uses the REST API only, over `gh`
+([`docs/OPERATE.md`](../plugins/bunker/docs/OPERATE.md) §1), and plain `gh` also
+works. A lead does not run in a Claude Code cloud session: the session's
+GitHub proxy refuses writes to Git refs, which hold the claims and the
+desks ([Several leads](#several-leads)). The script is a short launcher:
+it runs the Go program built from
 [`cmd/coord`](../cmd/coord) for this platform and the plugin's version, and on
 first use downloads it with `gh release download` (or, without `gh` or when it
 cannot, with `curl` from the release's public URL) from the bunker release

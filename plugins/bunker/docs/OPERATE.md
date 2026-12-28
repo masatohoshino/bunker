@@ -123,8 +123,10 @@ how to work under them.
   `--file` is kept, finds the body changed
   ([Several leads](https://github.com/masatohoshino/bunker/blob/main/docs/REFERENCE.md#several-leads), Limits).
 - **Over REST only.** Every read and write here has a REST form (`gh api`,
-  `coord`), so it works from a cloud session, where GitHub's GraphQL API —
-  and with it `gh issue`, `gh pr`, and Projects — is refused.
+  `coord`), since a cloud session refuses GitHub's GraphQL API, and with
+  it `gh issue`, `gh pr`, and Projects. A Claude Code cloud session also
+  refuses writes to Git refs, so a lead cannot claim a Task or take a desk
+  there.
 - **Hand over the lead** from the record: it holds everything that
   matters, so a new lead starts from the Missions, the Tasks, and their
   labels. Before leaving, the old lead moves what exists only in its context

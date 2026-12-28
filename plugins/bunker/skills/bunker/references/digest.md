@@ -3,10 +3,11 @@
 What each part of `scripts/lead-digest` means (SKILL.md, "Start or take
 over", steps 1 and 2).
 
-It reads Bunker memory only through `coord`, so it runs in a cloud session
-and on a local record too; it reads coord's cache, so a comment deleted on
-GitHub stays until `coord sync --full` (or `--issue N`). It prints in one
-screen:
+It reads Bunker memory only through `coord`, so it runs on a local record
+too; in a Claude Code cloud session it warns that it cannot read the
+claims, and its Desks table then shows no holder. It reads coord's cache,
+so a comment deleted on GitHub stays until `coord sync --full` (or
+`--issue N`). It prints in one screen:
 
 - warnings: a Task with more than 20 comments, an Issue with two state
   labels, a closed Issue that still has one, an Issue that asked for a

@@ -111,7 +111,10 @@ goes on, so read the Task's latest note.
   as the Task says.
 - A question that is the human's to decide: in your own session, ask it
   with `ask_user` where the chat surface supports it, and in plain text
-  elsewhere; never for a confirmation. Record the answer on the Task with
+  elsewhere; never for a confirmation. Its background goes in the
+  question itself (`coord guide report-format`), also where the tool says
+  to send that before the call: a chat can remove that message.
+  `no_answer` is no decision. Record the answer on the Task with
   `--decided-by`.
 
 ## Audit

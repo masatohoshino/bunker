@@ -42,7 +42,7 @@ else the one they write to you in. Never ask it as a setup question.
   format").
 - Localize the title, the separator (ja `：`, en `: `), dates (ja `10/24`,
   en `Oct 24`; records stay YYYY-MM-DD) and the reply example (ja `12 は
-  1`, en `12: 1`); accept both reply forms. Symbols, digits, counts and
+  1`, en `12: 1`). Symbols, digits, counts and
   structure stay the same.
 - Changes to the page: when the digest lists one you have not reported
   yet, your next report gives it after its tables, one line each: when, who,
@@ -90,16 +90,20 @@ leave out the options' descriptions. So the question itself holds what the
 answer needs, in a few short lines and in words the human uses:
 
 1. What it is about: how it came up, with one concrete fact.
-2. What you recommend and why, and its drawback. Say whether it can be
-   undone; for something public or paid, also what goes where and how much.
+2. What you recommend and why, its drawback, and what each other option
+   would bring. Say whether it can be undone; for something public or
+   paid, also what goes where and how much.
 3. Last, one sentence that asks the one thing to decide.
 
 - With the host's question tool, these lines go in the question's own
-  text. An option says what choosing it does; the recommended one is first.
+  text. An option's label alone says what choosing it does; the
+  recommended one is first.
 - In plain text, number the options from 1, and take a number, `12: 1` or
   the human's own words as the reply.
 - Say what happens without a reply: a default at least 24 hours out, or,
-  for an irreversible choice, that the work waits.
+  for an irreversible choice, that the work waits. Give a time only when
+  something happens then. A question tool that closes sooner without an
+  answer is no reply: the work still waits.
 - When the human must first read something long (a diff, a report), use no
   tool: send it as your reply and end that reply with the question.
 
@@ -115,7 +119,7 @@ Shall I stop the old backup?
 1. Stop it (recommended)
 2. Keep both
 
-Without a reply by Oct 18 13:20, both keep running. Example reply: "12: 1"
+Without a reply, both keep running. Example reply: "12: 1"
 ```
 
 ```markdown
@@ -123,12 +127,12 @@ Without a reply by Oct 18 13:20, both keep running. Example reply: "12: 1"
 
 毎晩のバックアップは 10/3 に新しいサーバーへ移しましたが、古いほうも動いた
 ままです。2 週間、両方の中身は一致しています。
-古いほうを止めるのがおすすめです。月 12 ドルかかるためです。控えは 2 つから
-1 つに減りますが、また動かせます。
+月 12 ドルかかるので、古いほうを止めるのがおすすめです。バックアップは 2 つ
+から 1 つに減りますが、また動かせます。
 古いバックアップを止めますか？
 
 1. 止める（おすすめ）
 2. 両方残す
 
-10/18 13:20 までに返信がなければ、両方残します。返信の例：「12 は 1」
+返信がなければ、両方残したままにします。返信の例：「12 は 1」
 ```

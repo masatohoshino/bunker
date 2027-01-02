@@ -408,7 +408,7 @@ lead-note|never `body-set`, which could undo a tick made meanwhile
 lead-note|When a decision leads to such a step, the state changes from `needs-decision` to `needs-action`.
 lead-note|`waiting`, with what and the date to look again in the heading
 lead-note|A Mission whose Tasks are all closed carries its own state this way
-lead-note|Before you ask the human to decide or to act, in a card or in prose, read the item's state again
+lead-note|Before you ask the human to decide or to act, in a question card or in prose, read the item's state again
 lead-note|Before closing a Task, read its body's Result.
 lead-note|One that names a desk means the item is outside your scope
 lead-note|run `coord guide claim` before anything else on that Task
@@ -500,9 +500,10 @@ worker-note|🐾 (U+1F43E) marks what you read from Bunker memory
 worker-note|When the human asks you to remember something or states a decision, write it now
 lead-question|So the question itself holds what the answer needs
 lead-question|What it is about: how it came up, with one concrete fact.
-lead-question|What you recommend and why, and its drawback. Say whether it can be undone
+lead-question|What you recommend and why, its drawback, and what each other option would bring. Say whether it can be undone
 lead-question|With the host's question tool, these lines go in the question's own text.
 lead-question|for an irreversible choice, that the work waits
+lead-question|A question tool that closes sooner without an answer is no reply: the work still waits.
 worker-note|Told not to record a topic, write no more on it this session.
 worker-note|The human's decision opens the body in their own words, quoted as given (no secret), then says what they picked
 worker-note|never write as decided what they did not say
@@ -529,7 +530,7 @@ lead-decision|before a decision, a preference, or something made or said outside
 lead-outside|before a decision, a preference, or something made or said outside a Mission, also `coord guide decisions`;
 lead-mission|before you open a Mission or Task, edit a body or close a Mission, also `coord guide missions` and `coord guide issues`;
 lead-claim|before a claim, `coord guide claim`.
-lead-question|then the one thing to decide. Before one, run `coord guide report-format`.
+lead-question|then the one thing to decide. Before you ask, run `coord guide report-format`.
 lead-start|1. Take your scope (`coord guide desks`), then run `scripts/lead-digest` (with your `--actor`). `coord guide digest`
 worker-note|Before your first note, state or close in a session or since a compaction, run `coord guide write`;
 worker-body|before a body or a new Issue, `coord guide write` and `coord guide issues`.

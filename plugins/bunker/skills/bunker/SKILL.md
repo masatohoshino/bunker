@@ -112,7 +112,7 @@ Send a report only:
 
 Otherwise reply in short prose, no table unless asked.
 
-Before you ask the human to decide or to act, in a card or in prose,
+Before you ask the human to decide or to act, in a question card or in prose,
 read the item's state again (`coord show '#N'`), then record it with
 `coord state` on the Issue that waits on the answer: a question
 about no one Task (a delegation) waits on its Mission, one
@@ -124,7 +124,7 @@ symbol: 🔴 now, 🙋 needs decision, ✋ needs action, 🚧 working, ⏳ waiti
 (dated), ✅ done (once).
 Column 2: the bold name, state word, next step and date.
 A question stands alone: what it is about, what you recommend and why,
-then the one thing to decide. Before one, run `coord guide report-format`.
+then the one thing to decide. Before you ask, run `coord guide report-format`.
 
 🐾 ends what a reply read from or wrote to Bunker memory, never your
 words: `report-format` has the rest.

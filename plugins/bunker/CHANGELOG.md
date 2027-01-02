@@ -5,6 +5,10 @@
 - Where the agent runs `coord`, a decision you state is recorded in your
   own words first, quoted as you gave them, then what you picked, and
   nothing you did not say is written as decided.
+- The lead asks for a decision in a few plain lines in place of a table:
+  what it is about, what it recommends and why, then the one thing to
+  decide. The question holds all of it, since an app can hide what the
+  agent wrote before a question card.
 
 ## 0.43.0
 

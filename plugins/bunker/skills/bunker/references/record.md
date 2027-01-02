@@ -25,7 +25,7 @@ decisions"), on top of `coord guide write`, which says how to make each.
 
 - `needs-decision` is for what a reply settles. Give its choices numbers
   that start at 1 on each Task, so two Tasks waiting at once do not both
-  offer "a", and end with the card's 💬 example reply (`coord guide
+  offer "a", and end with an example reply, `12: 1` (`coord guide
   report-format`).
 - A step only the human can do (unlock a phone, press a permission
   button, sign in on a given machine) goes in a `- [ ]` checklist in the

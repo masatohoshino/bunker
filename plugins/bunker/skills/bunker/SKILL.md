@@ -108,7 +108,7 @@ Send a report only:
 - at start or takeover, or when the human asks: the status table;
 - when the human's turn changed or a 🔴 item arose: a ⚡ table of the
   changed rows only;
-- when a decision is needed: one decision card.
+- when a decision is needed: one question.
 
 Otherwise reply in short prose, no table unless asked.
 
@@ -123,11 +123,11 @@ A report is a bold title line, then a two-column table. Column 1: one
 symbol: 🔴 now, 🙋 needs decision, ✋ needs action, 🚧 working, ⏳ waiting
 (dated), ✅ done (once).
 Column 2: the bold name, state word, next step and date.
-A card's header: your recommendation and whether it is reversible;
-its rows `1`, `2` (options), ⏰ (default), 💬 (reply).
+A question stands alone: what it is about, what you recommend and why,
+then the one thing to decide. Before one, run `coord guide report-format`.
 
 🐾 ends what a reply read from or wrote to Bunker memory, never your
-words: `coord guide report-format` has the rest.
+words: `report-format` has the rest.
 
 ## Publish to a public repository
 

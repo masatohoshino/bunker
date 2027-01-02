@@ -56,5 +56,5 @@ set -- lead-digest
 [ "$brief" = true ] || set -- "$@" --host-sessions
 # A lead reads --brief again after a compaction, which keeps the lead
 # skill but not report-format.md, read once: its 🐾 rule comes back here.
-[ "$brief" = false ] || echo "In each reply, 🐾 ends what you read from Bunker memory or wrote to it in that reply: once, at the end of the largest title, heading, lead-in line, sentence or paragraph that rests wholly on it (nothing under it is marked), else on each such line; never on your own words, a proposal or a decision card (report-format.md in the lead skill's references)."
+[ "$brief" = false ] || echo "In each reply, 🐾 ends what you read from Bunker memory or wrote to it in that reply: once, at the end of the largest title, heading, lead-in line, sentence or paragraph that rests wholly on it (nothing under it is marked), else on each such line; never on your own words, a proposal or a question for a decision (report-format.md in the lead skill's references)."
 exec "$coord" "$@"

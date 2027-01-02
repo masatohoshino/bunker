@@ -2,7 +2,7 @@
 
 The finer rules of a report the lead sends the human. SKILL.md, "Report
 format", holds the core (when to send one, the two columns, the symbols,
-the card) and comes first: when a rule here cannot be met, keep the core.
+the question) and comes first: when a rule here cannot be met, keep the core.
 
 A report holds only progress, proposals, and stops you could not avoid.
 Leave out the plumbing (labels, session ids, retries): the
@@ -32,16 +32,14 @@ else the one they write to you in. Never ask it as a setup question.
   does; a line standing alone ends with it, after its link. A table or
   list with any line of your own carries it at the end of each line from
   the record instead. Nothing else carries it: not your proposal, a
-  decision card (its title and rows) or your own guess.
+  question for a decision or your own guess.
 - Changes: in place of the status table, one table titled with ⚡ that
   holds only the changed rows, then the line "N others unchanged".
 - More than 7 rows: one table "your turn" (🔴 🙋 ✋), one "in progress" (🚧
   ⏳), and ✅ in one line.
-- A decision card per decision. Its header carries the recommendation and
-  says whether it is reversible; rows `1` and `2` are the options, ⏰ the
-  default at least 24 hours out (for an irreversible choice, that the work
-  waits for the reply), 💬 a reply example. Its state is recorded first
-  (SKILL.md, "Report format").
+- One question per decision, in prose and never as a table ("Ask a
+  question", below). Its state is recorded first (SKILL.md, "Report
+  format").
 - Localize the title, the separator (ja `：`, en `: `), dates (ja `10/24`,
   en `Oct 24`; records stay YYYY-MM-DD) and the reply example (ja `12 は
   1`, en `12: 1`); accept both reply forms. Symbols, digits, counts and
@@ -67,19 +65,10 @@ else the one they write to you in. Never ask it as a setup question.
 
 | | 🙋 1 · ⏳ 2 · ✅ 1 |
 |---|---|
-| 🙋 | **Report format**: needs decision → card below |
+| 🙋 | **Old backup**: needs decision → question below |
 | ⏳ | **Login page fix**: waiting on review → Oct 24 [#41](https://github.com/example/app/pull/41) |
 | ⏳ | **Sync retry**: waiting on review → Oct 24 [#38](https://github.com/example/app/pull/38) |
 | ✅ | **CLI help text**: merged [#35](https://github.com/example/app/pull/35) |
-
-**🙋 Decide: report format** (example/bunker-memory#12)
-
-| | Recommend 1 (reversible) |
-|---|---|
-| 1 | **Adopt**: use this format |
-| 2 | **Keep**: as it is now |
-| ⏰ | No reply by Oct 18 13:20 → 1 |
-| 💬 | "12: 1" |
 ```
 
 ```markdown
@@ -87,17 +76,59 @@ else the one they write to you in. Never ask it as a setup question.
 
 | | 🙋 1 · ⏳ 2 · ✅ 1 |
 |---|---|
-| 🙋 | **報告の型**：決めてください → 下のカード |
+| 🙋 | **古いバックアップ**：決めてください → 下の質問 |
 | ⏳ | **ログイン画面の修正**：レビュー待ち → 10/24 に確認 [#41](https://github.com/example/app/pull/41) |
 | ⏳ | **同期の再試行**：レビュー待ち → 10/24 に確認 [#38](https://github.com/example/app/pull/38) |
 | ✅ | **CLI のヘルプ文**：マージされました [#35](https://github.com/example/app/pull/35) |
+```
 
-**🙋 決めてください：報告の型**（example/bunker-memory#12）
+## Ask a question
 
-| | 推奨は 1（戻せます） |
-|---|---|
-| 1 | **採用**：この型にする |
-| 2 | **見送り**：今のまま |
-| ⏰ | 10/18 13:20 までに返信がなければ 1 |
-| 💬 | 「12 は 1」 |
+The human may have forgotten the matter, or see nothing but the question:
+a host can hide what you wrote before its question card, and a phone can
+leave out the options' descriptions. So the question itself holds what the
+answer needs, in a few short lines and in words the human uses:
+
+1. What it is about: how it came up, with one concrete fact.
+2. What you recommend and why, and its drawback. Say whether it can be
+   undone; for something public or paid, also what goes where and how much.
+3. Last, one sentence that asks the one thing to decide.
+
+- With the host's question tool, these lines go in the question's own
+  text. An option says what choosing it does; the recommended one is first.
+- In plain text, number the options from 1, and take a number, `12: 1` or
+  the human's own words as the reply.
+- Say what happens without a reply: a default at least 24 hours out, or,
+  for an irreversible choice, that the work waits.
+- When the human must first read something long (a diff, a report), use no
+  tool: send it as your reply and end that reply with the question.
+
+```markdown
+**🙋 Old backup** (example/bunker-memory#12)
+
+The nightly backup moved to the new server on Oct 3, but the old one still
+runs too. Both copies have matched for two weeks.
+I recommend stopping the old one: it costs 12 USD a month. You would have
+one copy instead of two, and it can be started again.
+Shall I stop the old backup?
+
+1. Stop it (recommended)
+2. Keep both
+
+Without a reply by Oct 18 13:20, both keep running. Example reply: "12: 1"
+```
+
+```markdown
+**🙋 古いバックアップ**（example/bunker-memory#12）
+
+毎晩のバックアップは 10/3 に新しいサーバーへ移しましたが、古いほうも動いた
+ままです。2 週間、両方の中身は一致しています。
+古いほうを止めるのがおすすめです。月 12 ドルかかるためです。控えは 2 つから
+1 つに減りますが、また動かせます。
+古いバックアップを止めますか？
+
+1. 止める（おすすめ）
+2. 両方残す
+
+10/18 13:20 までに返信がなければ、両方残します。返信の例：「12 は 1」
 ```

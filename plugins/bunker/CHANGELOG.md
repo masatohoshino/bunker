@@ -5,6 +5,9 @@
 - Where the agent runs `coord`, a decision you state is recorded in your
   own words first, quoted as you gave them, then what you picked, and
   nothing you did not say is written as decided.
+- The docs no longer say that everything works in a cloud session: in an
+  Anthropic-hosted Claude Code cloud session a lead cannot claim a Task or
+  take a desk.
 
 ## 0.43.0
 
